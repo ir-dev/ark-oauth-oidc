@@ -392,7 +392,8 @@
                     <h1>First administrator</h1>
                     <p class="lead">
                         This account signs in to the admin console and runs everything, across every tenant.
-                        Its password is stored only as a hash in the database, never in a settings file.
+                        The database keeps its password as a hash. Once setup is done, the password you choose here is also written
+                        to <code>settings.json</code> and the keys file in the server’s data directory, both readable by the server’s account only.
                     </p>
 
                     <p class="note warn" data-attach-note hidden>
@@ -654,8 +655,8 @@
                     <div class="card" id="doneKeysCard" hidden>
                         <h2>Download the keys</h2>
                         <p>
-                            The issuer, the signing key pair (kid, public and private PEM) and the machine client’s id and secret,
-                            in one file for whoever sets up applications and pipelines.
+                            The issuer, the administrator’s username and password, the signing key pair (kid, public and private PEM)
+                            and the machine client’s id and secret, in one file for whoever sets up applications and pipelines.
                         </p>
                         <p id="doneKeysSaved" hidden>The same file was saved on the server, beside the settings: <code id="doneKeysFile"></code></p>
                         <p id="doneKeysOnce">It is made in this browser, from this page: once you leave, the secret cannot be shown again.</p>

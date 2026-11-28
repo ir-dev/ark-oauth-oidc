@@ -79,7 +79,9 @@ server at the other end can ask for any file this one can read. A connection tha
 file (MySQL) or a password file (PostgreSQL) is refused.
 
 **What an agent never has to hold.** Leave the administrator's password out: the account starts on a random
-one, and `setup_complete` returns a one-time link with which the administrator sets their own. The signing
+one that is written to no file, and `setup_complete` returns a one-time link with which the administrator sets
+their own. A password the agent does supply is recorded, once the database is seeded, in `settings.json`
+(`AdminUser:Password`) and the keys file, as it is for the wizard. The signing
 key is generated inside the server. The database and SMTP passwords are held in `setup-draft.json` in the
 data directory (readable only by the server's account, git-ignored, deleted when setup finishes by either
 route), because they end up in `settings.json` there anyway. A password, imported key or machine secret that
@@ -87,7 +89,8 @@ is supplied anyway stays in memory and has to be given again after a restart.
 
 `setup_complete` answers with the issuer, the machine credential (once), the administrator's link (once) and
 the configuration of the tenant's own MCP server. It also writes the wizard's keys file,
-`ark-idp-{tenant}-keys.json` (signing key pair and machine credential, mode 0600), into the data directory and
+`ark-idp-{tenant}-keys.json` (signing key pair, machine credential, and the administrator's password when one
+was given rather than left to the link; mode 0600), into the data directory and
 answers with its path as `keys_file`; the private key itself is never in the answer. `keys_file` is null when an
 existing database was attached, with `Setup:SaveKeysFile=false`, or when the file could not be written (logged;
 setup is complete regardless). From then on the setup code opens nothing.

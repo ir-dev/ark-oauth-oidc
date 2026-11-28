@@ -16,11 +16,15 @@ namespace Ark.oAuth.Oidc
     /// <summary>
     /// What the setup wizard hands the first-run seed that configuration does not carry.
     ///
-    /// Everything here is a secret or is only meaningful once. None of it is written to the
-    /// settings file: the administrator's password and the machine secret go into the database
-    /// as hashes and the signing key goes into <c>signing_keys</c>. The keys file
-    /// (<see cref="ArkIdpSettings.KeysFileName"/>) keeps a copy of the key and the machine secret
-    /// beside the settings, unless <c>Setup:SaveKeysFile</c> is false; the password is nowhere.
+    /// Everything here is a secret or is only meaningful once. The database gets the administrator's
+    /// password and the machine secret as hashes and the signing key in <c>signing_keys</c>. None of it
+    /// is in the settings file while the database is being seeded: a second instance that read the
+    /// file then would seed the database itself, without the key and secret collected here. Once the
+    /// seed has taken, setup records a password the person running it chose in <c>settings.json</c>
+    /// (<c>AdminUser:Password</c>) and in the keys file (<see cref="ArkIdpSettings.KeysFileName"/>),
+    /// which also keeps a copy of the key and the machine secret, unless <c>Setup:SaveKeysFile</c> is
+    /// false. A password nobody chose (an agent's install, whose administrator sets their own through
+    /// a link) is not recorded anywhere.
     /// </summary>
     internal sealed class ArkSeedOverrides
     {
@@ -1502,8 +1506,14 @@ namespace Ark.oAuth.Oidc
                     throw new SetupException("database_failed", $"The database could not be set up: {Innermost(ex)}", "connection_string");
                 }
 
+                // The administrator's password, as the person running setup chose it. Not one made up
+                // for an agent's install, which nobody has seen and the administrator replaces through
+                // the link, and nothing when attaching: no account was created or changed.
+                var adminPassword = adminByLink || plan.ExistingTenant ? null : req.Admin?.Password;
+
                 // Only now: a file written before the database took would describe a server that never was.
-                var keysFile = SaveKeysFile(plan, dataDir);
+                SaveAdminPassword(settings, settingsFile, root, adminPassword);
+                var keysFile = SaveKeysFile(plan, dataDir, adminPassword);
 
                 ForgetSetupCode();
                 // It holds whatever an agent had collected, some of it secret, and is of no more use.
@@ -1561,6 +1571,37 @@ namespace Ark.oAuth.Oidc
         }
 
         /// <summary>
+        /// Adds the administrator's password to <c>settings.json</c> as <c>ark_oauth_server:AdminUser:Password</c>,
+        /// once the database holds the account. It is what that setting means on every Ark server: the
+        /// password an empty database is seeded with. With it, a factory reset gives the administrator this
+        /// password back rather than <c>DefaultPw</c> (the one every new user is told), or rather than being
+        /// refused when people are sent activation emails and there is no <c>DefaultPw</c>.
+        ///
+        /// Not written with the rest of the settings: until the seed has taken, a second instance that read
+        /// the file would seed the database itself, with a key and no secret of its own. Without a password
+        /// it refuses, and this install's seed wins. A failure here only logs: setup is complete, and the
+        /// settings already written are whole without it.
+        /// </summary>
+        void SaveAdminPassword(JsonObject settings, string settingsFile, IConfigurationRoot root, string? password)
+        {
+            if (string.IsNullOrEmpty(password) ||
+                settings["ark_oauth_server"]?["AdminUser"] is not JsonObject admin) return;
+            admin["Password"] = password;
+            try
+            {
+                ArkIdpSettings.WritePrivateFile(settingsFile,
+                    Encoding.UTF8.GetBytes(settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
+                // The file watcher would get there too; a reset straight after setup must already see it.
+                root.Reload();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log.LogWarning(ex, "Ark IdP setup is complete, but the administrator's password could not be added to {File}. " +
+                                    "Set ark_oauth_server:AdminUser:Password yourself if a factory reset should restore it.", settingsFile);
+            }
+        }
+
+        /// <summary>
         /// Writes the keys file into the data directory: the document the wizard's <b>Download JSON</b>
         /// makes, in the same shape and under the same name, so that it outlives the browser tab, and
         /// an install by an agent (which is never handed the private key) leaves one as well.
@@ -1570,8 +1611,11 @@ namespace Ark.oAuth.Oidc
         /// (an existing database was attached, so nothing was created), when <c>Setup:SaveKeysFile</c>
         /// is false, or when it could not be written: setup is complete by then and this is a copy,
         /// so none of these fails it.
+        ///
+        /// <c>administrator_password</c> is the password as chosen at setup, and null when the administrator
+        /// sets their own through the one-time link.
         /// </summary>
-        string? SaveKeysFile(Plan plan, string dataDir)
+        string? SaveKeysFile(Plan plan, string dataDir, string? adminPassword)
         {
             if (plan.ExistingTenant || plan.PublicKey == null || plan.PrivateKey == null) return null;
             if (!_config.GetValue("ark_oauth_server:Setup:SaveKeysFile", true)) return null;
@@ -1584,8 +1628,9 @@ namespace Ark.oAuth.Oidc
                 var keys = new JsonObject
                 {
                     ["_about"] = "Written by the Ark IdP setup into its data directory: the same as the wizard's Download JSON. " +
-                                 "The private key can sign tokens as this server and the machine secret administers it: keep this file " +
-                                 "as safe as the database. A key rotated or a secret regenerated since setup is not reflected here.",
+                                 "The private key can sign tokens as this server, the machine secret administers it and the administrator's " +
+                                 "password signs in to the console: keep this file as safe as the database. A key rotated, a secret regenerated " +
+                                 "or a password changed since setup is not reflected here.",
                     ["installed_at"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture),
                     ["tenant_id"] = plan.TenantId,
                     ["issuer"] = plan.Issuer,
@@ -1593,6 +1638,8 @@ namespace Ark.oAuth.Oidc
                     ["mcp_server"] = TenantMcpUrl(plan),
                     ["admin_console"] = $"{plan.Issuer}/admin",
                     ["administrator"] = plan.AdminUsername,
+                    // null: the administrator sets their own, through the one-time link setup returned
+                    ["administrator_password"] = adminPassword,
                     ["signing_key"] = new JsonObject
                     {
                         // as seeded: setup always installs with the thumbprint kid
@@ -1878,7 +1925,7 @@ namespace Ark.oAuth.Oidc
                 ["Provider"] = plan.Provider,
                 ["UserPasswordMode"] = (users.PasswordMode ?? "admin_managed").Trim().ToLowerInvariant(),
                 ["EnableLogTrace"] = true,
-                // The password itself is not here: it went into the database as a hash.
+                // The password is added once the database holds the account: see SaveAdminPassword.
                 ["AdminUser"] = new JsonObject
                 {
                     ["Username"] = plan.AdminUsername,

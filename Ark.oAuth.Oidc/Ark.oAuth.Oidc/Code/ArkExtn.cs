@@ -501,8 +501,8 @@ namespace Ark.oAuth.Oidc
         /// </summary>
         /// <param name="ser">The <c>ark_oauth_server</c> section.</param>
         /// <param name="password">
-        /// A password from the setup wizard, which is never written to configuration and so wins
-        /// over anything there.
+        /// A password from the setup wizard, which wins over anything in configuration: setup adds it
+        /// to <c>settings.json</c> only after the database has been seeded with it.
         /// </param>
         /// <param name="allowDefaultPw">
         /// Whether <c>DefaultPw</c> will do. Not on a server the wizard set up: it collected a password

@@ -134,8 +134,12 @@ hosted server (Docker, Azure App Service, Azure Container Apps, AWS Elastic Bean
 from the log or from `{DataPath}/setup-code.txt`, or set `ark_oauth_server:Setup:AccessKey` and send
 whoever sets it up the link `/ark-idp/setup#key=<key>`, which needs no log at all. Point `ark_oauth_server:Setup:DataPath` at
 persistent storage before the first start, or the next restart brings the wizard back
-([where to find the code on each host](Ark.oAuth.Oidc/Ark.oAuth.Oidc/README.md#running-the-wizard-on-a-hosted-server)). Secrets go only into the database, hashed
-where they can be, and never into the settings file. A host that already has `TenantId` and a
+([where to find the code on each host](Ark.oAuth.Oidc/Ark.oAuth.Oidc/README.md#running-the-wizard-on-a-hosted-server)). The database keeps the administrator's
+password and the machine secret as hashes. The data directory keeps copies: `settings.json` holds the
+passwords setup was given, the administrator's included, and the keys file beside it holds the
+administrator's password, the signing key and the machine secret. Both are owner-only and git-ignored,
+so back the directory up the way you back up the database
+([the setup wizard](Ark.oAuth.Oidc/Ark.oAuth.Oidc/README.md#the-setup-wizard), "Where the secrets go"). A host that already has `TenantId` and a
 connection string never sees the wizard: that is the pipeline route, [S8](#s8--stand-up-the-identity-provider).
 
 > **Release status.** `AddArkIdp()` / `UseArkIdp()`, the wizard and the appearance picker are released,

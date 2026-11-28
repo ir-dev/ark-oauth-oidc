@@ -902,8 +902,9 @@
     // returns the private key or the machine secret again.
     function keyFile(r) {
         return {
-            _about: 'Downloaded from the Ark IdP setup wizard. The private key can sign tokens as this server: ' +
-                'keep this file as safe as the database, or delete it once copied.',
+            _about: 'Downloaded from the Ark IdP setup wizard. The private key can sign tokens as this server and the ' +
+                'administrator\'s password signs in to the console: keep this file as safe as the database, or delete it once copied. ' +
+                'A password changed since setup is not reflected here.',
             installed_at: new Date().toISOString(),
             tenant_id: r.tenant_id,
             issuer: r.issuer,
@@ -911,6 +912,8 @@
             mcp_server: r.mcp_url || null,
             admin_console: `${r.issuer}/admin`,
             administrator: r.admin_username,
+            // read before done() clears the field; the server's copy of this file has the same value
+            administrator_password: field('admin_password').value || null,
             signing_key: key && {
                 kid: key.kid, algorithm: key.algorithm, key_size: key.key_size,
                 public_key_pem: key.public_pem, private_key_pem: key.private_pem
@@ -926,7 +929,8 @@
             ['Server', 'Discovery', k.discovery],
             ...(k.mcp_server ? [['Server', 'MCP server', k.mcp_server]] : []),
             ['Server', 'Admin console', k.admin_console],
-            ['Server', 'Administrator', k.administrator]
+            ['Server', 'Administrator', k.administrator],
+            ['Server', 'Administrator password', k.administrator_password || 'not recorded: set through a one-time link']
         ];
         const s = k.signing_key;
         if (s) rows.push(

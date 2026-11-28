@@ -125,6 +125,13 @@ configuration are as in 2.4.2.
   git-ignored. setup_complete and the wizard answer with its path as keys_file; the private key is
   never sent to an agent. An earlier one is renamed, not overwritten. Not written when attaching to
   an existing database. ark_oauth_server:Setup:SaveKeysFile=false turns it off.
+* **Setup records the administrator's password.** Once the database has been seeded, the password chosen
+  for the administrator is added to settings.json as ark_oauth_server:AdminUser:Password and to the keys
+  file as administrator_password. A factory reset then restores that password; before, it gave the
+  administrator DefaultPw, or was refused where new people get activation emails. It is not written
+  earlier, so a second instance cannot seed the database first. An agent's install that left the password
+  out, and an attach to an existing database, record none. A password changed later in the console is
+  not written back.
 * Ark.Watch.Client 0.1.6 (was 0.1.3), with Ark.Watch.Core 0.1.6. Its releases since were for the
   Watch server; the client's code is unchanged, so how the audit trail is sent does not change.
   System.IO.Hashing stays on 10.0.15.

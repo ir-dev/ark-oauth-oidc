@@ -691,22 +691,30 @@ on the console's **Audit trail** page, with no restart.
 before user secrets, environment variables and the command line**, so any value it holds can still
 be overridden the usual way, for example `ark_oauth_server__EmailConfig__pw` from a key vault.
 
-**What it never writes to `settings.json`.** The administrator's password and the machine client's
-secret go into the database as hashes; the signing key's private half goes into `signing_keys`. None
-of them is in `settings.json`, and the administrator's password is in no file at all. The machine
-secret is shown once, on the last screen, which also offers **Download JSON** and **Download Excel
-(.xlsx)**: the issuer, discovery and console addresses, the signing key pair (kid, public and private
-PEM) and the machine client's id and secret, in one file made in the browser. It is the only time the
-server hands them out over the network.
+**Where the secrets go.** The administrator's password and the machine client's secret go into the
+database as hashes; the signing key's private half goes into `signing_keys`. Neither the key nor the
+machine secret is in `settings.json`. The administrator's password is added to it as
+`ark_oauth_server:AdminUser:Password`, but only once the database has been seeded. Until then, a second
+instance that read the file would seed the database itself, with a key of its own and no machine
+secret. With the password recorded, a factory reset gives the administrator that password back. Without
+it, a reset would give the administrator `DefaultPw`, the password every new user is told, or be refused
+if there is none. The machine secret is shown once, on the last screen, which also offers **Download
+JSON** and **Download Excel (.xlsx)**: the issuer, discovery and console addresses, the administrator's
+username and password, the signing key pair (kid, public and private PEM) and the machine client's id
+and secret, in one file made in the browser. It is the only time the server hands them out over the
+network.
 
 **The keys file.** The server also writes that same JSON into the data directory at install, as
 `ark-idp-{tenant}-keys.json`, whichever route completed setup: the wizard, Ark Pilot, or an agent over
 MCP (which is never sent the private key; `setup_complete` answers with the file's path). The private
-key in it can sign tokens as this server and the secret administers it, so keep the directory as safe
-as the database, and back it up with it. A key rotated or a secret regenerated later is not written
-back. `ark_oauth_server:Setup:SaveKeysFile=false` turns it off, for a host whose data directory is
-shared storage that should hold no key; nothing is offered either way when attaching to an existing
-database, which creates neither.
+key in it can sign tokens as this server, the secret administers it and the password signs in to the
+console, so keep the directory as safe as the database, and back it up with it. A key rotated, a secret
+regenerated or a password changed later is not written back, to either file. When an agent ran setup
+without a password, the account starts on a random one that nobody sees and the administrator sets
+their own through the one-time link. That random password is recorded in neither file
+(`administrator_password` is `null`). `ark_oauth_server:Setup:SaveKeysFile=false` turns the keys file
+off, for a host whose data directory is shared storage that should hold no key. Nothing is offered
+either way when attaching to an existing database, which creates neither and changes no password.
 
 **Who may run it.** Whoever finishes setup becomes the administrator, so an unconfigured server on
 a network is a race to the first visitor. The wizard asks for a **setup code**, printed in the log
