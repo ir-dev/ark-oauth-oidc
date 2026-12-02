@@ -6,9 +6,9 @@
  "could not find `ark-oauth-client` in registry": the name is free, not yet taken.
 ================================================================================
 
-Every command marked [VERIFIED] was run on 2026-12-02 and its output is quoted. Everything
-marked [NOT RUN] is a step for the maintainer: nothing here has been published, and no token
-has been created or stored anywhere.
+Every command marked [VERIFIED] was run on 2026-12-02 and its output is quoted. Sections 4
+and 5 were done by the maintainer on 2026-12-02 (crates.io shows 2.4.2 published by hand,
+then 2.4.9 by Trusted Publishing). No token is stored in this repository.
 
 rustup's cargo is not on PATH in a plain zsh on this Mac:
     > export PATH="$HOME/.cargo/bin:$PATH"
@@ -106,7 +106,7 @@ the version on its runners and commits nothing (see CLAUDE.md, "Releases go thro
 
 
 --------------------------------------------------------------------------------
- 4. FIRST PUBLISH  (one time, by hand)                                    [NOT RUN]
+ 4. FIRST PUBLISH  (one time, by hand)                       [DONE 2026-12-02, as 2.4.2]
 --------------------------------------------------------------------------------
 
 crates.io offers Trusted Publishing only on a crate that already exists ("Your crate must
@@ -140,7 +140,7 @@ codebase. The run then sees the crate version live, skips publish-crates, and pu
 
 
 --------------------------------------------------------------------------------
- 5. EVERY RELEASE AFTER THAT: TRUSTED PUBLISHING FROM GITHUB ACTIONS      [NOT RUN]
+ 5. EVERY RELEASE AFTER THAT: TRUSTED PUBLISHING FROM GITHUB ACTIONS  [VERIFIED, 2.4.9]
 --------------------------------------------------------------------------------
 
 No token anywhere. The same four values as NuGet, PyPI and npm:
@@ -179,8 +179,9 @@ Then every release is the same Actions -> Release -> Run workflow as for the oth
                   crates.io row and quotes this CHANGELOG.md's entry in the release notes.
 
 What was run here: both jobs' shell steps on two scratch copies of the repo stamped 2.4.9,
-ending in `cargo publish --dry-run`, with matching checksums. The jobs themselves have NOT run
-on GitHub yet: a dry run (tick "dry run" on the Release workflow) is the first proof.
+ending in `cargo publish --dry-run`, with matching checksums. Then on GitHub: Release run
+46822857782 (commit ff334d0, 2026-12-02) passed every job, build-rust and publish-crates
+included, and crates.io records 2.4.9 as published by Trusted Publishing from that run.
 
 A failing publish says why in the run summary: no trusted publisher matched (the auth step
 fails: compare the four values), or a 403 from cargo (the token was minted but the account

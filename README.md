@@ -28,6 +28,7 @@
   <a href="https://pypi.org/project/ark-oauth-client/"><img alt="ark-oauth-client on PyPI" src="https://img.shields.io/pypi/v/ark-oauth-client?label=PyPI&logo=pypi&logoColor=white"></a>
   <a href="https://www.npmjs.com/package/ark-oauth-client-node"><img alt="ark-oauth-client-node on npm" src="https://img.shields.io/npm/v/ark-oauth-client-node?label=npm%20node&logo=npm"></a>
   <a href="https://www.npmjs.com/package/ark-oauth-client-js"><img alt="ark-oauth-client-js on npm" src="https://img.shields.io/npm/v/ark-oauth-client-js?label=npm%20browser&logo=npm"></a>
+  <a href="https://crates.io/crates/ark-oauth-client"><img alt="ark-oauth-client on crates.io" src="https://img.shields.io/crates/v/ark-oauth-client?label=crates.io&logo=rust&logoColor=white"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
