@@ -1,0 +1,482 @@
+//! The protocol client against the fake provider: the authorization code flow and every check it
+//! makes, key rotation, refresh, logout and the API side.
+
+mod common;
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use ark_oauth_client::{
+    AccessTokenChecks, ArkError, ArkOAuthClient, ArkOptions, AuthorizationUrlOptions,
+    ClientCredentialsOptions, EndSessionOptions, RefreshOptions,
+};
+use common::*;
+use serde_json::json;
+
+const REDIRECT: &str = "http://127.0.0.1:3000/signin-oidc";
+
+fn client(idp: &FakeIdp) -> ArkOAuthClient {
+    ArkOAuthClient::new(ArkOptions {
+        authority: idp.issuer.clone(),
+        client_id: CLIENT_ID.into(),
+        client_secret: Some(CLIENT_SECRET.into()),
+        redirect_uri: Some(REDIRECT.into()),
+        jwks_min_refresh_interval: Duration::ZERO,
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+/// Starts a sign-in, lets the provider answer, and returns the transaction and the callback query.
+async fn authorize(
+    idp: &FakeIdp,
+    client: &ArkOAuthClient,
+) -> (
+    ark_oauth_client::AuthorizationRequest,
+    HashMap<String, String>,
+) {
+    let tx = client
+        .create_authorization_url(AuthorizationUrlOptions::default())
+        .await
+        .unwrap();
+    let callback = idp.authorize(&tx.url).await;
+    (tx, ArkOAuthClient::read_callback_params(&callback))
+}
+
+#[tokio::test]
+async fn the_code_flow_validates_and_returns_the_user() {
+    let idp = FakeIdp::start().await;
+    let client = client(&idp);
+    let (tx, params) = authorize(&idp, &client).await;
+
+    let sent = idp.last_authorize();
+    assert_eq!(sent["response_type"], "code");
+    assert_eq!(sent["code_challenge_method"], "S256");
+    assert_eq!(sent["scope"], "openid profile email offline_access");
+    assert_eq!(sent["state"], tx.state);
+    assert_eq!(sent.get("nonce"), tx.nonce.as_ref());
+    assert_eq!(sent["redirect_uri"], REDIRECT);
+
+    let tokens = client.handle_callback(&params, &tx, None).await.unwrap();
+    let claims = tokens.claims.clone().unwrap();
+    assert_eq!(claims["sub"], "alice-sub");
+    assert_eq!(claims["email"], "alice@example.com");
+    assert_eq!(tokens.ark_claims(), vec!["alice", "billing.admin"]);
+    assert!(tokens.refresh_token.is_some());
+    assert!(!tokens.expired(60));
+    // client_secret_post by default: the secret travels in the form, as the .NET handler sends it.
+    let form = idp.with(|s| s.token_requests.last().cloned().unwrap());
+    assert_eq!(form["client_secret"], CLIENT_SECRET);
+}
+
+#[tokio::test]
+async fn a_state_that_does_not_match_is_refused_before_anything_is_redeemed() {
+    let idp = FakeIdp::start().await;
+    let client = client(&idp);
+    let (tx, mut params) = authorize(&idp, &client).await;
+    params.insert("state".into(), "forged".into());
+    let error = client
+        .handle_callback(&params, &tx, None)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ArkError::Callback(_)), "{error}");
+    assert!(
+        idp.with(|s| s.token_requests.is_empty()),
+        "nothing may be redeemed"
+    );
+
+    params.remove("state");
+    assert!(matches!(
+        client
+            .handle_callback(&params, &tx, None)
+            .await
+            .unwrap_err(),
+        ArkError::Callback(_)
+    ));
+}
+
+#[tokio::test]
+async fn a_nonce_that_does_not_match_is_refused() {
+    let idp = FakeIdp::start().await;
+    idp.with(|s| s.tamper.nonce = Some("someone-elses-nonce".into()));
+    let client = client(&idp);
+    let (tx, params) = authorize(&idp, &client).await;
+    let error = client
+        .handle_callback(&params, &tx, None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.claim(), Some("nonce"), "{error}");
+}
+
+#[tokio::test]
+async fn an_id_token_for_another_audience_is_refused() {
+    let idp = FakeIdp::start().await;
+    idp.with(|s| s.tamper.id_token_audience = Some("another-app".into()));
+    let client = client(&idp);
+    let (tx, params) = authorize(&idp, &client).await;
+    let error = client
+        .handle_callback(&params, &tx, None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.claim(), Some("aud"), "{error}");
+}
+
+#[tokio::test]
+async fn an_expired_id_token_is_refused_beyond_the_clock_skew() {
+    let idp = FakeIdp::start().await;
+    idp.with(|s| s.tamper.id_token_exp_offset = Some(-120));
+    let client = client(&idp);
+    let (tx, params) = authorize(&idp, &client).await;
+    let error = client
+        .handle_callback(&params, &tx, None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.claim(), Some("exp"), "{error}");
+
+    // Thirty seconds past exp is inside the minute of skew every port allows.
+    idp.with(|s| s.tamper.id_token_exp_offset = Some(-30));
+    let (tx, params) = authorize(&idp, &client).await;
+    assert!(client.handle_callback(&params, &tx, None).await.is_ok());
+}
+
+#[tokio::test]
+async fn the_iss_parameter_and_the_id_token_issuer_are_checked() {
+    let idp = FakeIdp::start().await;
+    let client = client(&idp);
+
+    idp.with(|s| s.tamper.iss_param = Some("https://evil.example/t".into()));
+    let (tx, params) = authorize(&idp, &client).await;
+    assert!(matches!(
+        client
+            .handle_callback(&params, &tx, None)
+            .await
+            .unwrap_err(),
+        ArkError::Callback(_)
+    ));
+
+    // The provider advertises RFC 9207, so a response without `iss` is as suspect as a wrong one.
+    idp.with(|s| {
+        s.tamper.iss_param = None;
+        s.tamper.omit_iss_param = true;
+    });
+    let (tx, params) = authorize(&idp, &client).await;
+    assert!(matches!(
+        client
+            .handle_callback(&params, &tx, None)
+            .await
+            .unwrap_err(),
+        ArkError::Callback(_)
+    ));
+
+    idp.with(|s| {
+        s.tamper.omit_iss_param = false;
+        s.tamper.id_token_issuer = Some("https://evil.example/t".into());
+    });
+    let (tx, params) = authorize(&idp, &client).await;
+    assert_eq!(
+        client
+            .handle_callback(&params, &tx, None)
+            .await
+            .unwrap_err()
+            .claim(),
+        Some("iss")
+    );
+}
+
+#[tokio::test]
+async fn a_substituted_access_token_fails_at_hash() {
+    let idp = FakeIdp::start().await;
+    idp.with(|s| s.tamper.at_hash = Some("AAAAAAAAAAAAAAAAAAAAAA".into()));
+    let client = client(&idp);
+    let (tx, params) = authorize(&idp, &client).await;
+    assert_eq!(
+        client
+            .handle_callback(&params, &tx, None)
+            .await
+            .unwrap_err()
+            .claim(),
+        Some("at_hash")
+    );
+}
+
+#[tokio::test]
+async fn an_error_response_is_surfaced_with_its_code() {
+    let idp = FakeIdp::start().await;
+    let client = client(&idp);
+    let tx = client
+        .create_authorization_url(AuthorizationUrlOptions {
+            scopes: Some(vec!["openid".into(), "not-registered".into()]),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let callback = idp.authorize(&tx.url).await;
+    let params = ArkOAuthClient::read_callback_params(&callback);
+    let error = client
+        .handle_callback(&params, &tx, None)
+        .await
+        .unwrap_err();
+    // Scopes on a client record are a whitelist: an unregistered one is refused, not dropped.
+    assert_eq!(error.oauth_error(), Some("invalid_scope"), "{error}");
+}
+
+#[tokio::test]
+async fn a_rotated_key_is_picked_up_without_a_restart() {
+    let idp = FakeIdp::start().await;
+    let client = client(&idp);
+    let (tx, params) = authorize(&idp, &client).await;
+    client.handle_callback(&params, &tx, None).await.unwrap();
+    let fetches = idp.with(|s| s.jwks_fetches);
+    assert_eq!(fetches, 1);
+
+    // The provider rotates: a new kid signs, the old one stays published.
+    idp.rotate_key(1, "key-2");
+    let (tx, params) = authorize(&idp, &client).await;
+    let tokens = client.handle_callback(&params, &tx, None).await.unwrap();
+    assert_eq!(tokens.claims.unwrap()["sub"], "alice-sub");
+    assert_eq!(
+        idp.with(|s| s.jwks_fetches),
+        2,
+        "an unseen kid earns exactly one refetch"
+    );
+
+    // A kid nobody publishes is refused, and asking again does not hammer the JWKS endpoint.
+    let stranger = idp.sign_with_unpublished(2, "key-unknown");
+    let forged = sign(
+        &stranger,
+        "at+jwt",
+        &json!({"iss": idp.issuer, "sub": "x", "aud": "test_idp_api", "iat": now(), "exp": now() + 60}),
+    );
+    for _ in 0..3 {
+        let error = client
+            .verify_access_token(&forged, AccessTokenChecks::default())
+            .await
+            .unwrap_err();
+        assert_eq!(error.claim(), Some("kid"), "{error}");
+    }
+    assert_eq!(
+        idp.with(|s| s.jwks_fetches),
+        3,
+        "the same unknown kid is refetched once"
+    );
+}
+
+#[tokio::test]
+async fn refresh_rotates_and_a_replay_is_refused() {
+    let idp = FakeIdp::start().await;
+    let client = client(&idp);
+    let (tx, params) = authorize(&idp, &client).await;
+    let tokens = client.handle_callback(&params, &tx, None).await.unwrap();
+    let first = tokens.refresh_token.clone().unwrap();
+
+    let refreshed = client
+        .refresh(
+            &first,
+            RefreshOptions {
+                subject: Some("alice-sub".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_ne!(refreshed.refresh_token.as_deref(), Some(first.as_str()));
+    assert!(
+        refreshed.claims.is_some(),
+        "the reissued ID token is validated"
+    );
+
+    let error = client
+        .refresh(&first, RefreshOptions::default())
+        .await
+        .unwrap_err();
+    assert_eq!(error.oauth_error(), Some("invalid_grant"));
+
+    // A refreshed ID token about somebody else is refused.
+    let (tx, params) = authorize(&idp, &client).await;
+    let tokens = client.handle_callback(&params, &tx, None).await.unwrap();
+    let error = client
+        .refresh(
+            tokens.refresh_token.as_deref().unwrap(),
+            RefreshOptions {
+                subject: Some("mallory".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.claim(), Some("sub"));
+}
+
+#[tokio::test]
+async fn with_rotation_off_the_refresh_token_is_kept() {
+    let idp = FakeIdp::start().await;
+    idp.with(|s| s.rotate_refresh_tokens = false);
+    let client = client(&idp);
+    let (tx, params) = authorize(&idp, &client).await;
+    let tokens = client.handle_callback(&params, &tx, None).await.unwrap();
+    let refresh = tokens.refresh_token.unwrap();
+    let refreshed = client
+        .refresh(&refresh, RefreshOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(refreshed.refresh_token.as_deref(), Some(refresh.as_str()));
+}
+
+#[tokio::test]
+async fn the_end_session_url_carries_the_hint_and_both_redirects() {
+    let idp = FakeIdp::start().await;
+    let client = client(&idp);
+    let url = client
+        .end_session_url(EndSessionOptions {
+            id_token_hint: Some("the-id-token".into()),
+            post_logout_redirect_uri: Some("http://127.0.0.1:3000/signout-callback-oidc".into()),
+            state: Some("s1".into()),
+            client_id: None,
+        })
+        .await
+        .unwrap();
+    let params = ArkOAuthClient::read_callback_params(&url);
+    assert!(url.starts_with(&format!("{}/oauth2/logout?", idp.issuer)));
+    assert_eq!(params["client_id"], CLIENT_ID);
+    assert_eq!(params["id_token_hint"], "the-id-token");
+    assert_eq!(
+        params["post_logout_redirect_uri"],
+        "http://127.0.0.1:3000/signout-callback-oidc"
+    );
+    assert_eq!(params["state"], "s1");
+}
+
+#[tokio::test]
+async fn access_tokens_are_verified_for_type_audience_and_claims() {
+    let idp = FakeIdp::start().await;
+    let client = client(&idp);
+    let token = idp.issue_access_token(CLIENT_ID, "openid reports.read", json!({}));
+    let payload = client
+        .verify_access_token(
+            &token,
+            AccessTokenChecks {
+                scopes: vec!["reports.read".into()],
+                ark_claims: vec!["billing.admin".into()],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(payload["sub"], "alice-sub");
+
+    let missing = client
+        .verify_access_token(
+            &token,
+            AccessTokenChecks {
+                ark_claims: vec!["payroll.admin".into()],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(missing.oauth_error(), Some("insufficient_scope"));
+
+    // A token addressed to one agent is not an ordinary access token of this tenant.
+    let for_agent = idp.issue_access_token(CLIENT_ID, "openid", json!({"aud": "some-agent"}));
+    assert_eq!(
+        client
+            .verify_access_token(&for_agent, AccessTokenChecks::default())
+            .await
+            .unwrap_err()
+            .claim(),
+        Some("aud")
+    );
+
+    // An ID token presented as an access token fails the RFC 9068 type check.
+    let id_like = sign(
+        &idp.active_key(),
+        "JWT",
+        &json!({"iss": idp.issuer, "sub": "x", "aud": "test_idp_api", "iat": now(), "exp": now() + 60}),
+    );
+    assert_eq!(
+        client
+            .verify_access_token(&id_like, AccessTokenChecks::default())
+            .await
+            .unwrap_err()
+            .claim(),
+        Some("typ")
+    );
+}
+
+#[tokio::test]
+async fn client_credentials_from_the_protocol_client_are_cached() {
+    let idp = FakeIdp::start().await;
+    let machine = ArkOAuthClient::new(ArkOptions {
+        authority: idp.issuer.clone(),
+        client_id: MACHINE_ID.into(),
+        client_secret: Some(MACHINE_SECRET.into()),
+        ..Default::default()
+    })
+    .unwrap();
+    let options = ClientCredentialsOptions {
+        scopes: vec!["client.register".into()],
+        ..Default::default()
+    };
+    let first = machine.client_credentials(options.clone()).await.unwrap();
+    let second = machine.client_credentials(options).await.unwrap();
+    assert_eq!(first.access_token, second.access_token);
+    assert_eq!(idp.with(|s| s.token_requests.len()), 1);
+
+    let public = ArkOAuthClient::new(ArkOptions {
+        authority: idp.issuer.clone(),
+        client_id: "spa".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(matches!(
+        public
+            .client_credentials(ClientCredentialsOptions::default())
+            .await
+            .unwrap_err(),
+        ArkError::Config(_)
+    ));
+}
+
+#[tokio::test]
+async fn an_issuer_mismatch_in_discovery_is_a_configuration_error() {
+    let idp = FakeIdp::start().await;
+    let wrong = ArkOAuthClient::new(ArkOptions {
+        // The base URL without the tenant: the most common mistake there is.
+        authority: format!("{}/test_idp/../test_idp", idp.base),
+        client_id: CLIENT_ID.into(),
+        ..Default::default()
+    })
+    .unwrap();
+    let error = wrong.metadata().await.unwrap_err();
+    assert!(matches!(error, ArkError::Config(_)), "{error}");
+
+    let missing_tenant = ArkOAuthClient::new(ArkOptions {
+        authority: idp.base.clone(),
+        client_id: CLIENT_ID.into(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(missing_tenant.metadata().await.is_err());
+}
+
+#[tokio::test]
+async fn check_setup_reports_a_scope_the_tenant_does_not_publish() {
+    let idp = FakeIdp::start().await;
+    let client = ArkOAuthClient::new(ArkOptions {
+        authority: idp.issuer.clone(),
+        client_id: CLIENT_ID.into(),
+        scopes: vec!["openid".into(), "made.up".into()],
+        ..Default::default()
+    })
+    .unwrap();
+    let report = client.check_setup(Some("http://127.0.0.1:3000")).await;
+    assert_eq!(report["discovery_ok"], true);
+    assert_eq!(report["redirect_uri"], "http://127.0.0.1:3000/signin-oidc");
+    let problems = report["problems"].as_array().unwrap();
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.as_str().unwrap().contains("made.up"))
+    );
+    assert_eq!(report["signing_keys"][0]["kid"], "key-1");
+}

@@ -1,0 +1,68 @@
+[package]
+name = "ark-oauth-client"
+version = "2.4.2"
+edition = "2024"
+rust-version = "1.85"
+description = "The OAuth 2.1 / OpenID Connect client for Rust applications, built for Ark.oAuth.Oidc. Authorization code + PKCE with state, nonce, iss and at_hash checks, JWKS rotation, silent refresh, client credentials, dynamic client registration (RFC 7591/7592) and RP-initiated logout - plus an axum integration for interactive sign-in, account switching on a shared browser and claim guards."
+license = "MIT"
+authors = ["Immanuel R"]
+repository = "https://github.com/ir-dev/ark-oauth-oidc"
+homepage = "https://github.com/ir-dev/ark-oauth-oidc/tree/main/ark_oauth_client_rust#readme"
+documentation = "https://docs.rs/ark-oauth-client"
+readme = "README.md"
+keywords = ["oauth", "oidc", "openid-connect", "pkce", "axum"]
+categories = ["authentication", "web-programming"]
+include = ["src/**/*.rs", "tests/**/*.rs", "Cargo.toml", "README.md", "CHANGELOG.md", "LICENSE"]
+
+[lib]
+name = "ark_oauth_client"
+path = "src/lib.rs"
+
+[features]
+default = []
+# The axum integration: the sign-in, callback, sign-out and account-switch endpoints, the
+# ArkRequest / ArkUser extractors and the claim guards. The core never depends on a web framework.
+axum = ["dep:axum", "dep:tower-layer", "dep:tower-service"]
+
+[dependencies]
+arc-swap = "1"
+async-trait = "0.1"
+base64 = "0.22"
+http = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["sync", "time"] }
+tracing = "0.1"
+url = "2"
+
+axum = { version = "0.8", optional = true, default-features = false }
+tower-layer = { version = "0.3", optional = true }
+tower-service = { version = "0.3", optional = true }
+
+[dev-dependencies]
+axum = { version = "0.8" }
+http-body-util = "0.1"
+rand = "0.8"
+rsa = { version = "0.9", features = ["sha2"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time"] }
+tower = { version = "0.5", features = ["util"] }
+
+# The axum integration's tests need the integration: without this, a plain `cargo test` (no
+# features) fails to compile them instead of skipping them.
+[[test]]
+name = "axum_flow"
+required-features = ["axum"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+# The fake identity provider in the tests generates RSA keys; unoptimised big-number arithmetic
+# turns that into seconds per key. Applies to this crate's own builds only.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+
+[profile.dev.package.rsa]
+opt-level = 3

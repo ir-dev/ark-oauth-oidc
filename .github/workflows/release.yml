@@ -5,6 +5,7 @@
 #   PyPI   ark-oauth-client                    ark_oauth_client_py
 #   npm    ark-oauth-client-node (Node)        ark_oauth_client_nodejs   build-node -> publish-npm-node
 #   npm    ark-oauth-client-js   (browser)     ark_oauth_client_js       build-js   -> publish-npm-js
+#   crates ark-oauth-client      (Rust)        ark_oauth_client_rust     build-rust -> publish-crates
 #
 # The two npm packages are separate libraries with separate jobs, artifacts and trusted
 # publishers: each is checked against the registry, published and reported on its own, so one
@@ -23,8 +24,8 @@
 #              A commit that is already released is refused, so a second click or "Re-run all
 #              jobs" does not publish the same code again under the next number.
 #   typed      exactly that version, whatever the tags and the manifests say.
-# `scripts/version.sh stamp X.Y.Z` then writes it into every csproj, pyproject.toml, __init__.py
-# and package.json, and over the "Next release" heading of the notes, on each runner before
+# `scripts/version.sh stamp X.Y.Z` then writes it into every csproj, pyproject.toml, __init__.py,
+# package.json and Cargo.toml, and over the "Next release" heading of the notes, on each runner before
 # building. Nothing is committed, so git describes the release before this one until the same
 # `stamp` is run locally and committed (the run's summary says when that is owed). Do it before
 # writing notes for the release after: notes left under "Next release" are released again under
@@ -37,7 +38,7 @@
 # run, which works out the same number. The tag vX.Y.Z is created by the GitHub release, LAST,
 # so a tag never names something unpublished.
 #
-# ONE-TIME SETUP -- no tokens anywhere; all three registries use Trusted Publishing (OIDC).
+# ONE-TIME SETUP -- no tokens anywhere; all four registries use Trusted Publishing (OIDC).
 # Every registry is given the same four values: owner ir-dev, repository ark-oauth-oidc,
 # workflow release.yml, environment release.
 #   a. GitHub: Settings -> Environments -> New environment "release". Add yourself as a required
@@ -54,6 +55,11 @@
 #      exists. The Node client was published as ark-oauth-client up to 2.1.8 and renamed to
 #      ark-oauth-client-node in 2.2.0, so ark-oauth-client-node needs that first hand publish and
 #      its own publisher. The old ark-oauth-client is deprecated, not published by this workflow.
+#   e. crates.io: like npm, Trusted Publishing attaches only to a crate that exists, so the first
+#      version of ark-oauth-client is published by hand with a short-lived API token
+#      (ark_oauth_client_rust/cargo_deploy.txt, section 4). Then crates.io -> the crate ->
+#      Settings -> Trusted Publishing -> Add -> GitHub, with the same four values. Until then
+#      publish-crates stops with a pointer here, and the GitHub release waits for it.
 
 name: Release
 
@@ -90,6 +96,7 @@ jobs:
       pypi_live: ${{ steps.live.outputs.pypi }}
       npm_node_live: ${{ steps.live.outputs.npm_node }}
       npm_js_live: ${{ steps.live.outputs.npm_js }}
+      crates_live: ${{ steps.live.outputs.crates }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -171,10 +178,13 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           HOW: ${{ steps.version.outputs.how }}
+          # crates.io answers 403 to a request without a User-Agent of its own (curl's default
+          # is refused); the other registries do not mind one.
+          UA: ark-oauth-oidc release workflow (${{ github.server_url }}/${{ github.repository }})
         run: |
           # 200 -> true, 404 -> false, anything else stops the run rather than guessing.
           live() {
-            code=$(curl -sS -o /dev/null -w '%{http_code}' "$1")
+            code=$(curl -sS -A "$UA" -o /dev/null -w '%{http_code}' "$1")
             case "$code" in
               200) echo true ;;
               404) echo false ;;
@@ -186,11 +196,15 @@ jobs:
           pypi=$(live "https://pypi.org/pypi/ark-oauth-client/$VERSION/json")
           npm_node=$(live "https://registry.npmjs.org/ark-oauth-client-node/$VERSION")
           npm_js=$(live "https://registry.npmjs.org/ark-oauth-client-js/$VERSION")
+          crates=$(live "https://crates.io/api/v1/crates/ark-oauth-client/$VERSION")
           for pkg in ark-oauth-client-node:node ark-oauth-client-js:js; do
             if [ "$(live "https://registry.npmjs.org/${pkg%%:*}")" = false ]; then
               echo "::warning::${pkg%%:*} has never been published to npm; publish-npm-${pkg#*:} will stop until the first version is published by hand (setup step d)."
             fi
           done
+          if [ "$(live "https://crates.io/api/v1/crates/ark-oauth-client")" = false ]; then
+            echo "::warning::ark-oauth-client has never been published to crates.io; publish-crates will stop until the first version is published by hand (setup step e)."
+          fi
           # Both NuGet packages are pushed together; --skip-duplicate covers one being live already.
           nuget=$([ "$oidc" = true ] && [ "$client" = true ] && echo true || echo false)
           {
@@ -198,6 +212,7 @@ jobs:
             echo "pypi=$pypi"
             echo "npm_node=$npm_node"
             echo "npm_js=$npm_js"
+            echo "crates=$crates"
           } >> "$GITHUB_OUTPUT"
           {
             echo "### Release $VERSION from \`${GITHUB_SHA::7}\` ($GITHUB_REF_NAME)"
@@ -211,6 +226,7 @@ jobs:
             echo "| PyPI ark-oauth-client | $pypi |"
             echo "| npm ark-oauth-client-node (Node) | $npm_node |"
             echo "| npm ark-oauth-client-js (browser) | $npm_js |"
+            echo "| crates.io ark-oauth-client (Rust) | $crates |"
             echo
             echo "Packages already live are built and tested, but not published or attached again."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -470,8 +486,94 @@ jobs:
           path: out/npm-js/
           if-no-files-found: error
 
+  # The Rust crate, crates.io ark-oauth-client (library ark_oauth_client). The `axum` feature is
+  # its web integration, so the suite runs with and without it.
+  build-rust:
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    defaults:
+      run:
+        working-directory: ark_oauth_client_rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # As in build-dotnet. Cargo.toml is the only place the crate holds its version: VERSION in
+      # the code is env!("CARGO_PKG_VERSION").
+      - name: Stamp the version
+        working-directory: .
+        run: scripts/version.sh stamp "$VERSION"
+
+      # rustup comes with the runner image, so no third-party action stands between this job and
+      # the compiler. Stable builds and tests; the rust-version the manifest declares is installed
+      # too, because a consumer on it cannot build the crate if anything newer slipped in.
+      - name: Toolchains
+        run: |
+          msrv=$(sed -nE 's/^rust-version = "([^"]*)"/\1/p' Cargo.toml)
+          [ -n "$msrv" ] || { echo "::error::ark_oauth_client_rust/Cargo.toml declares no rust-version"; exit 1; }
+          rustup toolchain install stable "$msrv" --profile minimal --no-self-update
+          rustup default stable
+          echo "MSRV=$msrv" >> "$GITHUB_ENV"
+          cargo --version
+
+      # Offline: the suite runs against a fake provider on 127.0.0.1 with keys made in the test.
+      # Cargo.lock is gitignored (a library's consumers resolve their own), so the first command
+      # resolves one; it ships inside the .crate, and publish-crates packages against it again.
+      - name: Test
+        run: |
+          cargo test --all-features
+          cargo test
+
+      - name: Builds on the declared rust-version
+        run: |
+          cargo +"$MSRV" check --all-features
+          cargo +"$MSRV" check
+
+      # docs.rs builds with every feature ([package.metadata.docs.rs]): a broken intra-doc link
+      # fails here, not on the published docs page.
+      - name: Docs
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --all-features --no-deps
+
+      # --allow-dirty because the stamp changed Cargo.toml and CHANGELOG.md on this runner.
+      # `cargo package` also builds the unpacked crate on its own, which catches a source file
+      # left out of the `include` allow-list.
+      - name: Package
+        run: |
+          cargo package --allow-dirty
+          crate="target/package/ark-oauth-client-$VERSION.crate"
+          [ -f "$crate" ] || { echo "::error::missing $crate"; ls -l target/package; exit 1; }
+          mkdir -p "$GITHUB_WORKSPACE/out/crate"
+          cp "$crate" Cargo.lock "$GITHUB_WORKSPACE/out/crate/"
+          ls -l "$GITHUB_WORKSPACE/out/crate"
+
+      # What ships: the allow-list and nothing else (no target/, no cargo_deploy.txt), and the
+      # packaged manifest at this version.
+      - name: Verify the package
+        run: |
+          crate="$GITHUB_WORKSPACE/out/crate/ark-oauth-client-$VERSION.crate"
+          root="ark-oauth-client-$VERSION"
+          tar -tzf "$crate" > "$RUNNER_TEMP/crate-files.txt"
+          for f in Cargo.toml Cargo.lock README.md LICENSE CHANGELOG.md src/lib.rs src/axum.rs; do
+            grep -qxF "$root/$f" "$RUNNER_TEMP/crate-files.txt" || { echo "::error::the crate has no $f"; exit 1; }
+          done
+          stray=$(grep -vE "^$root/(src/.+\.rs|tests/.+\.rs|Cargo\.toml|Cargo\.toml\.orig|Cargo\.lock|README\.md|CHANGELOG\.md|LICENSE|\.cargo_vcs_info\.json)$" "$RUNNER_TEMP/crate-files.txt" || true)
+          [ -z "$stray" ] || { echo "::error::the crate ships files outside its allow-list: $(echo $stray)"; exit 1; }
+          got=$(tar -xzOf "$crate" "$root/Cargo.toml" | sed -nE 's/^version = "([^"]*)"/\1/p' | head -1)
+          [ "$got" = "$VERSION" ] || { echo "::error::the packaged Cargo.toml says $got, want $VERSION"; exit 1; }
+          echo "ark-oauth-client $VERSION: $(wc -l < "$RUNNER_TEMP/crate-files.txt") files, manifest agrees"
+
+      # The .crate and the Cargo.lock it was built with: publish-crates needs both.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crate
+          path: out/crate/
+          if-no-files-found: error
+
   publish-nuget:
-    needs: [prepare, build-dotnet, build-python, test-python, build-node, build-js]
+    needs: [prepare, build-dotnet, build-python, test-python, build-node, build-js, build-rust]
     if: ${{ !inputs.dry_run && needs.prepare.outputs.nuget_live == 'false' }}
     runs-on: ubuntu-latest
     environment: release
@@ -509,7 +611,7 @@ jobs:
           done
 
   publish-pypi:
-    needs: [prepare, build-dotnet, build-python, test-python, build-node, build-js]
+    needs: [prepare, build-dotnet, build-python, test-python, build-node, build-js, build-rust]
     if: ${{ !inputs.dry_run && needs.prepare.outputs.pypi_live == 'false' }}
     runs-on: ubuntu-latest
     environment: release
@@ -531,7 +633,7 @@ jobs:
   # The two npm jobs below are the same steps for two separate packages: only `env` and the
   # artifact name differ. Each package has its own trusted publisher on npmjs.com (setup step d).
   publish-npm-node:
-    needs: [prepare, build-dotnet, build-python, test-python, build-node, build-js]
+    needs: [prepare, build-dotnet, build-python, test-python, build-node, build-js, build-rust]
     if: ${{ !inputs.dry_run && needs.prepare.outputs.npm_node_live == 'false' }}
     runs-on: ubuntu-latest
     environment: release
@@ -598,7 +700,7 @@ jobs:
           fi
 
   publish-npm-js:
-    needs: [prepare, build-dotnet, build-python, test-python, build-node, build-js]
+    needs: [prepare, build-dotnet, build-python, test-python, build-node, build-js, build-rust]
     if: ${{ !inputs.dry_run && needs.prepare.outputs.npm_js_live == 'false' }}
     runs-on: ubuntu-latest
     environment: release
@@ -656,8 +758,99 @@ jobs:
             exit 1
           fi
 
+  # cargo cannot upload a .crate built elsewhere, so this job packages again: same commit, same
+  # stamp, and the Cargo.lock build-rust resolved. `cargo package` is reproducible (fixed mtimes
+  # and owners in the tarball), so the result must be byte for byte the .crate build-rust built
+  # and tested, and nothing is published when it is not.
+  publish-crates:
+    needs: [prepare, build-dotnet, build-python, test-python, build-node, build-js, build-rust]
+    if: ${{ !inputs.dry_run && needs.prepare.outputs.crates_live == 'false' }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      already: ${{ steps.publish.outputs.already }}
+    env:
+      CRATE: ark-oauth-client
+      VERSION: ${{ needs.prepare.outputs.version }}
+      UA: ark-oauth-oidc release workflow (${{ github.server_url }}/${{ github.repository }})
+    defaults:
+      run:
+        working-directory: ark_oauth_client_rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # As in build-rust.
+      - name: Stamp the version
+        working-directory: .
+        run: scripts/version.sh stamp "$VERSION"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: crate
+          path: built
+
+      # As on npm: a crate that has never been published has no Trusted Publishing settings, and
+      # without this check the exchange below fails with a message that does not say why.
+      - name: The crate exists on crates.io
+        run: |
+          code=$(curl -sS -A "$UA" -o /dev/null -w '%{http_code}' "https://crates.io/api/v1/crates/$CRATE")
+          if [ "$code" = 404 ]; then
+            echo "::error::$CRATE has never been published to crates.io, so Trusted Publishing has nothing to attach to. Publish the first version by hand (setup step e at the top of release.yml; ark_oauth_client_rust/cargo_deploy.txt, section 4), add the trusted publisher on crates.io, then re-run this job."
+            exit 1
+          fi
+          [ "$code" = 200 ] || { echo "::error::crates.io answered HTTP $code"; exit 1; }
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: The same crate build-rust tested
+        run: |
+          cp "$GITHUB_WORKSPACE/built/Cargo.lock" Cargo.lock
+          cargo package --allow-dirty --locked --no-verify
+          want=$(sha256sum < "$GITHUB_WORKSPACE/built/$CRATE-$VERSION.crate" | cut -d' ' -f1)
+          got=$(sha256sum < "target/package/$CRATE-$VERSION.crate" | cut -d' ' -f1)
+          echo "build-rust: $want"
+          echo "here:       $got"
+          [ "$got" = "$want" ] || { echo "::error::Packaging again gave a different .crate from the one build-rust built and tested, so nothing was published. Compare the two file lists; a cargo release that changed its tarball format would do this."; exit 1; }
+
+      # Trusted Publishing: swaps this run's OIDC token for a crates.io token that lives 30
+      # minutes; the action's post step revokes it when the job ends. A run that matches no
+      # trusted publisher fails here: check owner ir-dev, repository ark-oauth-oidc, workflow
+      # release.yml, environment release on crates.io -> the crate -> Settings -> Trusted Publishing.
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+
+      # --no-verify: the identical bytes were built by `cargo package` in build-rust. crates.io
+      # can take a few seconds to show a version, so a run started in between is told by prepare
+      # that it is not there and is then refused here as a duplicate: a crate already live, not a
+      # failure.
+      - name: Publish
+        id: publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          set -o pipefail
+          if ! cargo publish --allow-dirty --locked --no-verify 2>&1 | tee "$RUNNER_TEMP/cargo.log"; then
+            if grep -qiE 'already (exists|uploaded)' "$RUNNER_TEMP/cargo.log"; then
+              code=$(curl -sS -A "$UA" -o /dev/null -w '%{http_code}' "https://crates.io/api/v1/crates/$CRATE/$VERSION") || code=000
+              if [ "$code" = 200 ]; then
+                echo "::notice::$CRATE $VERSION was already on crates.io: an earlier run published it after this run started."
+                echo "already=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            reason=$(grep -m1 -iE '^error|status [0-9]{3}' "$RUNNER_TEMP/cargo.log" || true)
+            echo "::error::cargo publish of $CRATE failed: ${reason:-see the job log}. A 403 here means the token was issued but crates.io refused it for this crate: check that the publisher on crates.io belongs to $CRATE and that the account which made it is still an owner."
+            exit 1
+          fi
+
   release:
-    needs: [prepare, build-dotnet, build-python, test-python, build-node, build-js, publish-nuget, publish-pypi, publish-npm-node, publish-npm-js]
+    needs: [prepare, build-dotnet, build-python, test-python, build-node, build-js, build-rust, publish-nuget, publish-pypi, publish-npm-node, publish-npm-js, publish-crates]
     # Skipped publish jobs (already live) are fine; a failed or cancelled one stops the release.
     if: ${{ !cancelled() && !failure() && !inputs.dry_run }}
     runs-on: ubuntu-latest
@@ -671,6 +864,7 @@ jobs:
       PYPI_LIVE: ${{ needs.prepare.outputs.pypi_live }}
       NPM_NODE_LIVE: ${{ needs.prepare.outputs.npm_node_live == 'true' || needs.publish-npm-node.outputs.already == 'true' }}
       NPM_JS_LIVE: ${{ needs.prepare.outputs.npm_js_live == 'true' || needs.publish-npm-js.outputs.already == 'true' }}
+      CRATES_LIVE: ${{ needs.prepare.outputs.crates_live == 'true' || needs.publish-crates.outputs.already == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -692,6 +886,8 @@ jobs:
           [ "$PYPI_LIVE" = true ]  || cp built/python/* assets/
           [ "$NPM_NODE_LIVE" = true ] || cp built/npm-node/* assets/
           [ "$NPM_JS_LIVE" = true ]   || cp built/npm-js/* assets/
+          # The .crate only: the Cargo.lock beside it in the artifact is for publish-crates.
+          [ "$CRATES_LIVE" = true ]   || cp built/crate/*.crate assets/
           if [ -n "$(ls assets)" ]; then
             (cd assets && sha256sum * > SHA256SUMS.txt)
           fi
@@ -714,17 +910,19 @@ jobs:
             echo "| ark-oauth-client (Python) | [PyPI](https://pypi.org/project/ark-oauth-client/$VERSION/) | \`pip install \"ark-oauth-client[flask]==$VERSION\"\` |"
             echo "| ark-oauth-client-node (Node) | [npm](https://www.npmjs.com/package/ark-oauth-client-node/v/$VERSION) | \`npm install ark-oauth-client-node@$VERSION\` |"
             echo "| ark-oauth-client-js (browser) | [npm](https://www.npmjs.com/package/ark-oauth-client-js/v/$VERSION) | \`npm install ark-oauth-client-js@$VERSION\` |"
+            echo "| ark-oauth-client (Rust) | [crates.io](https://crates.io/crates/ark-oauth-client/$VERSION) | \`cargo add ark-oauth-client@$VERSION --features axum\` |"
             already=""
             [ "$NUGET_LIVE" = true ]    && already="$already, NuGet"
             [ "$PYPI_LIVE" = true ]     && already="$already, PyPI"
             [ "$NPM_NODE_LIVE" = true ] && already="$already, npm ark-oauth-client-node"
             [ "$NPM_JS_LIVE" = true ]   && already="$already, npm ark-oauth-client-js"
+            [ "$CRATES_LIVE" = true ]   && already="$already, crates.io ark-oauth-client"
             if [ -n "$already" ]; then
               echo
               echo "Already on the registry before this release, so not attached here: ${already#, }."
             fi
             # The client changelogs are kept per version; quote each one's entry when there is one.
-            for log in "Python|ark_oauth_client_py/CHANGELOG.md" "Node|ark_oauth_client_nodejs/CHANGELOG.md" "Browser|ark_oauth_client_js/CHANGELOG.md"; do
+            for log in "Python|ark_oauth_client_py/CHANGELOG.md" "Node|ark_oauth_client_nodejs/CHANGELOG.md" "Browser|ark_oauth_client_js/CHANGELOG.md" "Rust|ark_oauth_client_rust/CHANGELOG.md"; do
               entry=$(awk -v v="## $VERSION" '$0 == v {on=1; next} on && /^## / {exit} on' "${log#*|}")
               if [ -n "$entry" ]; then
                 echo

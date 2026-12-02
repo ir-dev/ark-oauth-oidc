@@ -1,0 +1,3 @@
+# Build output and the lock file of a library crate: the consuming application pins its own.
+/target/
+Cargo.lock

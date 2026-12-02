@@ -15,6 +15,7 @@ The provider is multi-tenant; administration is not (one operator tenant adminis
 | `ark_oauth_client_py` | Python client (Flask + framework-agnostic) | PyPI `ark-oauth-client` |
 | `ark_oauth_client_nodejs` | Node client (Express/Connect) | npm `ark-oauth-client-node` (`ark-oauth-client` up to 2.1.8) |
 | `ark_oauth_client_js` | Browser/SPA client (public client; React, Next, Vue, Angular adapters) | npm `ark-oauth-client-js` |
+| `ark_oauth_client_rust` | Rust client (framework-agnostic core + `axum` feature), runbook `cargo_deploy.txt` | crates.io `ark-oauth-client` (library `ark_oauth_client`) |
 | `Ark.oAuth.Oidc/Ark.Client.Web` | Reference client app — the shape to copy | not published |
 | `Samples/client-js/react-client` | React SPA sample (browser only) on `ark-oauth-client-js`, with a guided QuickStart setup page | not published |
 | `Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host` | Runnable IdP host, configured through appsettings | not published |
@@ -24,7 +25,11 @@ The provider is multi-tenant; administration is not (one operator tenant adminis
 The three client packages are **ports of each other and carry the same version number**. A change to
 one is usually owed to the other two. An integration written in one translates almost line for line.
 The browser client (`ark_oauth_client_js`) is a fourth port at the same version, using the same names
-wherever a concept is shared, so a change to one of those is owed to it too.
+wherever a concept is shared, so a change to one of those is owed to it too. The Rust crate
+(`ark_oauth_client_rust`, 2026-12-02) is a fifth, ported from the .NET client with the Python
+package's layout. It follows .NET where the ports differ (`client_secret_post` by default,
+`AuthErrorPath` falling back to `/`), and it does not yet have PAR, the device grant,
+introspection, `private_key_jwt`, the A2A helpers or a bearer guard for APIs (its CHANGELOG lists them).
 
 ## Using a client library (the common case)
 
@@ -116,11 +121,14 @@ These apply in every language and are the source of most "it just says the passw
   runbook or a commit message. A live signing key had to be purged from this history once already.
 * **Release runbooks are checked in and kept current**, with commands verified on the release
   machine: `nuget_deploy.txt` and `ark_oauth_client_py/pip_deploy.txt`. Read the runbook before
-  publishing; versions are immutable on all three registries once pushed.
-* **Releases go through `.github/workflows/release.yml`** (manual dispatch): all five packages at
+  publishing; versions are immutable on every registry once pushed (crates.io: `ark_oauth_client_rust/cargo_deploy.txt`).
+* **Releases go through `.github/workflows/release.yml`** (manual dispatch): all six packages at
   one version, Trusted Publishing on every registry, then a `vX.Y.Z` GitHub release. The two npm
   packages are separate libraries with separate jobs and separate trusted publishers
-  (`build-node`/`publish-npm-node`, `build-js`/`publish-npm-js`). The version is automatic
+  (`build-node`/`publish-npm-node`, `build-js`/`publish-npm-js`); the crate is
+  `build-rust`/`publish-crates`, which publishes only a .crate byte-identical to the tested one.
+  crates.io, like npm, attaches a trusted publisher only to a crate that exists, so its first
+  version is published by hand (`ark_oauth_client_rust/cargo_deploy.txt`). The version is automatic
   (`scripts/version.sh next`): the highest `vX.Y.Z` tag with the patch number raised, or minor or
   major if the run asks; typing an exact version overrides it. Each runner stamps it into every
   manifest and over the "Next release" heading of the notes (`scripts/version.sh stamp`), and
@@ -129,8 +137,9 @@ These apply in every language and are the source of most "it just says the passw
   the Python `__version__` and the browser client's `src/version.js` hold the version as literals,
   and the Python one has drifted more than once. Plain `X.Y.Z` only: npm rejects a fourth number.
 * **Tests:** `pytest` in `ark_oauth_client_py` (142 tests), `npm test` in
-  `ark_oauth_client_nodejs`, and `npm ci && npm test && npm run typecheck` in `ark_oauth_client_js`.
-  All run against a stub IdP (`tests/stub_idp.py`, `test/stub-idp.js`)
+  `ark_oauth_client_nodejs`, `npm ci && npm test && npm run typecheck` in `ark_oauth_client_js`,
+  and `cargo test --all-features && cargo test` in `ark_oauth_client_rust`.
+  All run against a stub IdP (`tests/stub_idp.py`, `test/stub-idp.js`, `tests/common/mod.rs`)
   that mirrors the real server's wire behaviour — prefer it to a live server when changing a client.
   **The .NET side has no automated tests**, so `dotnet test` finds nothing. Verify .NET changes
   against a running `Ark.oAuth.Oidc.Host`.

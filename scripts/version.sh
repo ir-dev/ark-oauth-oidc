@@ -39,12 +39,16 @@ NPM=ark_oauth_client_nodejs/package.json
 NPMJS=ark_oauth_client_js/package.json
 NPMJSLOCK=ark_oauth_client_js/package-lock.json
 NPMJSVER=ark_oauth_client_js/src/version.js
+# The Rust crate. Its VERSION constant is read from the manifest at compile time
+# (env!("CARGO_PKG_VERSION")), so Cargo.toml is the only place the number is written.
+CARGO=ark_oauth_client_rust/Cargo.toml
 
 # Where release notes are written ahead of a release, under "Next release" in place of a number
 # nobody has chosen yet: a changelog heading, the first line of a <PackageReleaseNotes> entry, a
 # bullet in the two guides that ship inside the provider package.
 NOTES="$OIDC $CLIENT
 ark_oauth_client_py/CHANGELOG.md ark_oauth_client_nodejs/CHANGELOG.md ark_oauth_client_js/CHANGELOG.md
+ark_oauth_client_rust/CHANGELOG.md
 Ark.oAuth.Oidc/Ark.oAuth.Oidc/MIGRATION.md Ark.oAuth.Oidc/Ark.oAuth.Oidc/AI-PROMPT.md"
 
 # label|file|regex whose first group is the version|suffix the version carries in that field
@@ -64,6 +68,7 @@ version|$NPMJS|^  "version": "([^"]*)"|
 VERSION|$NPMJSVER|^export const VERSION = '([^']*)'|
 version|$NPMJSLOCK|^  "version": "([^"]*)"|
 packages[""]|$NPMJSLOCK|^    "": \{\s*"name": "[^"]*",\s*"version": "([^"]*)"|
+version|$CARGO|^version = "([^"]*)"|
 EOF
 }
 
@@ -149,7 +154,7 @@ set)
 	write_version "$2"
 	report "$2"
 	echo "Now write the release notes by hand: CHANGELOG.md in ark_oauth_client_py," \
-		"ark_oauth_client_nodejs and ark_oauth_client_js, and <PackageReleaseNotes> in both" \
+		"ark_oauth_client_nodejs, ark_oauth_client_js and ark_oauth_client_rust, and <PackageReleaseNotes> in both" \
 		"csproj files. Or \`stamp\`, when they are already written under \"Next release\"." >&2
 	;;
 next)

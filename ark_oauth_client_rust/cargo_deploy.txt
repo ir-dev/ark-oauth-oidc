@@ -1,0 +1,197 @@
+================================================================================
+ ARK OAUTH / OIDC  -  crates.io RELEASE RUNBOOK
+ ark-oauth-client (Rust)   ·   prepared 2026-12-02   ·   verified on this Mac (macOS 27.2.1)
+ cargo 1.100.1 (3acc79c0c 2026-11-05)   ·   rustc 1.100.1 (20ddd0171 2026-11-25)
+ FIRST PUBLICATION. On 2026-12-02 `cargo info ark-oauth-client` answered
+ "could not find `ark-oauth-client` in registry": the name is free, not yet taken.
+================================================================================
+
+Every command marked [VERIFIED] was run on 2026-12-02 and its output is quoted. Everything
+marked [NOT RUN] is a step for the maintainer: nothing here has been published, and no token
+has been created or stored anywhere.
+
+rustup's cargo is not on PATH in a plain zsh on this Mac:
+    > export PATH="$HOME/.cargo/bin:$PATH"
+
+
+--------------------------------------------------------------------------------
+ 0. READ FIRST: WHICH VERSION
+--------------------------------------------------------------------------------
+
+The crate carries the same number as every other package in this repository. Today every
+manifest in git says 2.4.2, but the last release tag is v2.4.8: the release workflow stamps
+the version on its runners and commits nothing (see CLAUDE.md, "Releases go through
+.github/workflows/release.yml").
+
+  * Do NOT publish 2.4.2 by hand. PyPI, npm and NuGet 2.4.2 are an older codebase, and a
+    crates.io version can never be deleted or reused (only yanked).
+  * Publish at the release-train version. scripts/version.sh now knows the crate:
+    ark_oauth_client_rust/Cargo.toml is one of its entries and
+    ark_oauth_client_rust/CHANGELOG.md one of its "Next release" notes, so
+        > scripts/version.sh stamp X.Y.Z
+    writes the crate's version with all the others. [VERIFIED in a scratch copy of the repo:
+    `stamp 9.9.9` rewrote `version = "9.9.9"` (and left `rust-version` alone), headed the
+    changelog `## 9.9.9`, and `check 9.9.9` passed.] In the real repo,
+        > scripts/version.sh check
+    printed `2.4.2  version  ark_oauth_client_rust/Cargo.toml  ok`. [VERIFIED]
+  * VERSION in the crate is env!("CARGO_PKG_VERSION"): Cargo.toml is the only place the
+    number is written, so it cannot drift the way the Python __version__ literal has.
+
+
+--------------------------------------------------------------------------------
+ 1. PRE-FLIGHT  (from ark_oauth_client_rust/)
+--------------------------------------------------------------------------------
+
+    > cd /Users/Immanuel.Raj/Immi/git_src/ark-oauth-oidc/ark_oauth_client_rust
+
+    > cargo test --all-features                                         [VERIFIED]
+        test result: ok. 26 passed   (unit tests, src/)
+        test result: ok. 13 passed   (tests/axum_flow.rs)
+        test result: ok. 16 passed   (tests/client_flow.rs)
+        test result: ok. 6 passed    (tests/flows.rs)
+        test result: ok. 1 passed    (doctest)
+      Offline: a fake Ark provider on 127.0.0.1 with RSA keys generated in the test.
+      Never point these tests at a real IdP.
+
+    > cargo test                                                        [VERIFIED 2026-12-02]
+        26 + 16 + 6 + 1 passed; tests/axum_flow.rs is skipped without the axum feature
+        ([[test]] required-features in Cargo.toml; before that it failed to compile).
+
+    > cargo +1.85 check --all-features && cargo +1.85 check             [VERIFIED 2026-12-02]
+        Both finish: the rust-version in Cargo.toml holds. (`rustup toolchain install 1.85
+        --profile minimal` first.)
+
+    > cargo clippy --all-features -- -D warnings                        [VERIFIED, clean]
+    > cargo clippy --all-features --all-targets -- -D warnings          [VERIFIED, clean]
+    > cargo fmt --check                                                  [VERIFIED, clean]
+    > RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps     [VERIFIED, clean]
+
+
+--------------------------------------------------------------------------------
+ 2. WHAT SHIPS
+--------------------------------------------------------------------------------
+
+    > cargo package --list --allow-dirty                                [VERIFIED]
+      .cargo_vcs_info.json  CHANGELOG.md  Cargo.lock  Cargo.toml  Cargo.toml.orig  LICENSE
+      README.md  src/**/*.rs (27 files)  tests/axum_flow.rs  tests/client_flow.rs
+      tests/flows.rs  tests/common/mod.rs
+    Nothing else: `include` in Cargo.toml is an allow-list. The tests ship so the published
+    crate tests itself; their secrets are fakes ("test-client-secret") for the fake provider.
+
+    > cargo package --allow-dirty                                        [VERIFIED]
+        Packaged 38 files, 454.8KiB (115.9KiB compressed)
+        Verifying ark-oauth-client v2.4.2 (...)
+        Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.59s
+      -> target/package/ark-oauth-client-2.4.2.crate
+
+    --allow-dirty was needed here because the crate was not yet committed. On a release it is
+    needed anyway: `scripts/version.sh stamp` changes Cargo.toml and CHANGELOG.md without
+    committing them, on a runner or by hand.
+
+    Inspect before uploading:
+    > tar -tzf target/package/ark-oauth-client-*.crate
+
+
+--------------------------------------------------------------------------------
+ 3. REHEARSE THE UPLOAD
+--------------------------------------------------------------------------------
+
+    > cargo publish --dry-run --allow-dirty                              [VERIFIED]
+        Packaged 38 files, 454.8KiB (115.9KiB compressed)
+        Verifying ark-oauth-client v2.4.2 (...)
+        Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.37s
+        Uploading ark-oauth-client v2.4.2 (...)
+        warning: aborting upload due to dry run
+    Needs no token.
+
+
+--------------------------------------------------------------------------------
+ 4. FIRST PUBLISH  (one time, by hand)                                    [NOT RUN]
+--------------------------------------------------------------------------------
+
+crates.io offers Trusted Publishing only on a crate that already exists ("Your crate must
+already be published to crates.io (initial publish requires an API token)", crates.io docs,
+read 2026-12-02), so the first version goes up by hand, exactly as the first
+ark-oauth-client-node version did on npm.
+
+Do it on the commit the next Release run will release, and start that run straight after, so
+the hand-published crate and the other registries' packages at the same number are one
+codebase. The run then sees the crate version live, skips publish-crates, and publishes the rest.
+
+  a. On a clean, pushed checkout of that commit:
+       > scripts/version.sh next          # prints the number the Release run will take
+       > scripts/version.sh stamp X.Y.Z   # that number; changes tracked files, not committed
+       > cd ark_oauth_client_rust && cargo publish --dry-run --allow-dirty
+     (--allow-dirty because of the stamp. Afterwards `git checkout -- .` at the repo root, or
+      keep the stamp and commit it after the release, which is owed then anyway.)
+  b. crates.io -> Account Settings -> API Tokens -> New Token:
+       name "ark-oauth-client first publish", scope "publish-new", crate pattern
+       "ark-oauth-client", expiry: the shortest offered.
+  c. Publish with the token in the environment of ONE command. It is never written to a
+     file in this repository, never committed, never pasted into a runbook:
+       > CARGO_REGISTRY_TOKEN='<paste here, at the prompt only>' cargo publish --allow-dirty
+     (A leading space keeps the line out of zsh history only with HIST_IGNORE_SPACE set;
+      `read -s CARGO_REGISTRY_TOKEN && export CARGO_REGISTRY_TOKEN` avoids the question.)
+     (or `cargo login` interactively, which keeps it in ~/.cargo/credentials.toml, outside
+      the repo; remove it afterwards with `cargo logout`).
+  d. Revoke the token on crates.io straight away.
+  e. Check: https://crates.io/crates/ark-oauth-client and https://docs.rs/ark-oauth-client
+     (docs.rs builds with all features: [package.metadata.docs.rs] all-features = true).
+
+
+--------------------------------------------------------------------------------
+ 5. EVERY RELEASE AFTER THAT: TRUSTED PUBLISHING FROM GITHUB ACTIONS      [NOT RUN]
+--------------------------------------------------------------------------------
+
+No token anywhere. The same four values as NuGet, PyPI and npm:
+
+  crates.io -> ark-oauth-client -> Settings -> Trusted Publishing -> Add -> GitHub:
+      repository owner  ir-dev
+      repository name   ark-oauth-oidc
+      workflow          release.yml
+      environment       release
+
+The environment is optional on crates.io's form; give it anyway, because release.yml runs
+publish-crates in the "release" environment and the publisher must match the run.
+
+Then every release is the same Actions -> Release -> Run workflow as for the other packages.
+.github/workflows/release.yml has two jobs for the crate (added 2026-12-02):
+
+  build-rust      stamps the version; `cargo test --all-features` and `cargo test`; checks the
+                  build on the rust-version Cargo.toml declares; `cargo doc` with warnings
+                  denied (docs.rs builds every feature); `cargo package --allow-dirty` (dirty:
+                  the stamp changed Cargo.toml and CHANGELOG.md on the runner); checks the
+                  .crate holds only the include allow-list at the right version. Uploads the
+                  .crate and the Cargo.lock it resolved (artifact "crate").
+  publish-crates  in the "release" environment, after every package built and tested. Stops
+                  with a pointer to section 4 if the crate has never been published. Packages
+                  again with build-rust's Cargo.lock and refuses to publish unless the .crate is
+                  byte for byte the one build-rust tested; `cargo package` is reproducible
+                  (fixed mtimes and owners), checked on two separate copies 2026-12-02. Then
+                  rust-lang/crates-io-auth-action (pinned by SHA, v1.0.6) swaps the run's OIDC
+                  token for a 30-minute crates.io token, revoked when the job ends, and
+                  `cargo publish --allow-dirty --locked --no-verify`. A version already on
+                  crates.io is skipped (prepare checks it), or recognised from cargo's
+                  "already exists on crates.io index" and passed.
+  prepare         asks crates.io whether the version is live. crates.io answers 403 to curl's
+                  default User-Agent, so the workflow sends its own.
+  release         waits for publish-crates, attaches the .crate it published, adds the
+                  crates.io row and quotes this CHANGELOG.md's entry in the release notes.
+
+What was run here: both jobs' shell steps on two scratch copies of the repo stamped 2.4.9,
+ending in `cargo publish --dry-run`, with matching checksums. The jobs themselves have NOT run
+on GitHub yet: a dry run (tick "dry run" on the Release workflow) is the first proof.
+
+A failing publish says why in the run summary: no trusted publisher matched (the auth step
+fails: compare the four values), or a 403 from cargo (the token was minted but the account
+behind the publisher is no longer an owner).
+
+
+--------------------------------------------------------------------------------
+ 6. AFTER A RELEASE
+--------------------------------------------------------------------------------
+
+  * Commit the stamp locally (`scripts/version.sh stamp X.Y.Z`, then commit) before writing
+    notes for the release after, as for the other packages.
+  * A bad version cannot be deleted: `cargo yank --version X.Y.Z ark-oauth-client` hides it
+    from new resolutions, and the fix goes out as the next patch.
