@@ -50,6 +50,8 @@ function buildApp({ authOptions = {}, clientOptions = {}, store = new MemorySess
 async function startApp(options = {}) {
   const built = buildApp(options);
   const origin = await serve(built.server);
+  // The return address the middleware sends at sign-out, registered as an application must.
+  idp.clients['web-app'].postLogoutRedirectUris.push(`${origin}/`);
   const client = new ArkOAuthClient({
     authority: idp.issuer,
     clientId: 'web-app',
@@ -999,4 +1001,90 @@ describe("signing out from somebody else's page", () => {
       }
     });
   }
+});
+
+describe('signing out at a provider that checks the request', () => {
+  const SECRET = 'a-test-secret-of-sufficient-length';
+  const payloadOf = (jwt) => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8'));
+
+  test('the sign-out carries the hint and the client, and the provider sends the user straight back', async () => {
+    const web = await startApp();
+    const browser = new Browser();
+    try {
+      await browser.go(`${web.origin}/login`);
+      const { tokens } = await web.store.get(unsignSessionId(browser.cookies.get('ark_session'), SECRET));
+      const { sid } = payloadOf(tokens.id_token);
+      assert.ok(idp.sessions.has(sid));
+
+      const out = await browser.go(`${web.origin}/logout`, { follow: false });
+      const url = new URL(out.location);
+      assert.equal(url.pathname, `/${idp.tenant}/oauth2/logout`);
+      assert.equal(url.searchParams.get('id_token_hint'), tokens.id_token);
+      assert.equal(url.searchParams.get('client_id'), 'web-app');
+      assert.equal(url.searchParams.get('post_logout_redirect_uri'), `${web.origin}/`);
+
+      const atProvider = await browser.go(out.location, { follow: false });
+      assert.equal(atProvider.response.status, 302, 'no confirmation page for a genuine hint');
+      assert.equal(atProvider.location, `${web.origin}/`, 'the middleware sends no state, so none comes back');
+      assert.equal(idp.sessions.has(sid), false, 'the provider session ended');
+      assert.equal((await browser.go(atProvider.location)).body, 'anonymous');
+    } finally {
+      await web.close();
+    }
+  });
+
+  test('with no ID token to send, the sign-out still names the client and the provider asks first', async () => {
+    const web = await startApp();
+    const browser = new Browser();
+    try {
+      // Signed in at the provider, but this application's session is gone (expired, or lost to a
+      // restart with an in-memory store): the middleware has no ID token left to send as a hint.
+      await browser.go(`${web.origin}/login`);
+      await web.store.destroy(unsignSessionId(browser.cookies.get('ark_session'), SECRET));
+
+      const out = await browser.go(`${web.origin}/logout`, { follow: false });
+      const url = new URL(out.location);
+      assert.equal(url.searchParams.has('id_token_hint'), false);
+      assert.equal(url.searchParams.get('client_id'), 'web-app');
+      assert.equal(url.searchParams.get('post_logout_redirect_uri'), `${web.origin}/`);
+
+      const asked = await browser.go(out.location, { follow: false });
+      assert.equal(asked.response.status, 200);
+      assert.match(asked.body, /<h1>Sign out\?<\/h1>/);
+
+      // The page's own button: its hidden fields, posted back to the same endpoint.
+      const fields = Object.fromEntries([...asked.body.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+      assert.equal(fields.ark_action, 'logout');
+      const confirmed = await browser.post(`${url.origin}${url.pathname}`, fields, { follow: false });
+      assert.equal(confirmed.response.status, 302);
+      assert.equal(confirmed.location, `${web.origin}/`);
+    } finally {
+      await web.close();
+    }
+  });
+
+  test('a numeric updated_at reaches the user in the session, from the ID token and from UserInfo', async () => {
+    const saved = idp.user;
+    idp.user = { ...saved, updated_at: 1764547200 };
+    const web = await startApp({ authOptions: { fetchUserInfo: true } });
+    let fromUserInfo = 0;
+    const userInfo = web.client.userInfo.bind(web.client);
+    web.client.userInfo = async (token) => {
+      const info = await userInfo(token);
+      fromUserInfo = info.updated_at;
+      return info;
+    };
+    const browser = new Browser();
+    try {
+      assert.equal((await browser.go(`${web.origin}/login`)).body, 'signed in as alice@example.com');
+      const { user, tokens } = await web.store.get(unsignSessionId(browser.cookies.get('ark_session'), SECRET));
+      assert.equal(payloadOf(tokens.id_token).updated_at, 1764547200);
+      assert.equal(fromUserInfo, 1764547200, 'UserInfo was called and answered a number');
+      assert.equal(typeof user.updated_at, 'number');
+      assert.equal(user.updated_at, 1764547200);
+    } finally {
+      idp.user = saved;
+      await web.close();
+    }
+  });
 });

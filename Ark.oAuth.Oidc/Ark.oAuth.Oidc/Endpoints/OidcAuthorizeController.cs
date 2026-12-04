@@ -1,5 +1,10 @@
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Primitives;
 using Ark.oAuth.Oidc.Protocol;
 
 namespace Ark.oAuth.Oidc.Endpoints
@@ -41,15 +46,51 @@ namespace Ark.oAuth.Oidc.Endpoints
         }
 
         [HttpGet("authorize")]
-        public Task<IActionResult> AuthorizeGet([FromRoute] string tenant_id) => Handle(tenant_id, null);
+        public Task<IActionResult> AuthorizeGet([FromRoute] string tenant_id) => Handle(tenant_id, null, ownForm: false);
 
+        /// <summary>
+        /// Two kinds of POST arrive here. An application may send the authorization request itself
+        /// as a form (OIDC Core §3.1.2.1: the provider MUST accept POST as well as GET); and this
+        /// server's own sign-in, consent and deny forms post back to the same URL, marked by
+        /// <c>ark_action</c>.
+        ///
+        /// Only the second kind is checked for the anti-forgery token, here rather than with
+        /// <c>[ValidateAntiForgeryToken]</c>: the attribute refused every POST that lacked the
+        /// token, so an application's POSTed request got an empty 400 before it was read. One with
+        /// <c>ark_action</c> that fails the check is refused exactly as the attribute refused it.
+        /// A POST without <c>ark_action</c> is an authorization request and is handled like a GET:
+        /// nothing in it is read as a username, a password or a consent.
+        /// </summary>
         [HttpPost("authorize")]
-        [ValidateAntiForgeryToken]
-        public Task<IActionResult> AuthorizePost([FromRoute] string tenant_id) => Handle(tenant_id, Request.Form);
+        [IgnoreAntiforgeryToken] // checked by hand below, for this server's own forms only
+        public async Task<IActionResult> AuthorizePost([FromRoute] string tenant_id)
+        {
+            var form = Request.HasFormContentType ? await Request.ReadFormAsync() : null;
+            var ownForm = !string.IsNullOrEmpty(form?["ark_action"].ToString());
+            if (ownForm)
+            {
+                var antiforgery = HttpContext.RequestServices.GetRequiredService<IAntiforgery>();
+                try
+                {
+                    await antiforgery.ValidateRequestAsync(HttpContext);
+                }
+                catch (AntiforgeryValidationException)
+                {
+                    return new AntiforgeryValidationFailedResult();
+                }
+            }
+            return await Handle(tenant_id, form, ownForm);
+        }
 
         // -----------------------------------------------------------------
 
-        private async Task<IActionResult> Handle(string tenantId, IFormCollection? form)
+        /// <param name="tenantId">The tenant from the route.</param>
+        /// <param name="form">The posted form: an authorization request, or one of this server's own forms.</param>
+        /// <param name="ownForm">
+        /// True only for this server's own sign-in, consent or deny form, after its anti-forgery
+        /// token passed. Nothing else may act on <c>ark_action</c>.
+        /// </param>
+        private async Task<IActionResult> Handle(string tenantId, IFormCollection? form, bool ownForm)
         {
             NoStore();
             FrameAncestorsSelf();
@@ -65,6 +106,21 @@ namespace Ark.oAuth.Oidc.Endpoints
 
             var ep = Endpoints(tenant.tenant_id);
             var p = await ReadParametersAsync(form);
+
+            // An authorization request that arrived as a POST body. The sign-in and consent forms
+            // post back to the page's own URL, so that URL has to carry the request: written out as
+            // a query string, it is the URL a GET of the same request would have had. RFC 8707
+            // resource values may repeat, so all of them are kept, here and below.
+            var postedRequest = form != null && !ownForm;
+            var requestResource = Request.Query["resource"];
+            if (postedRequest)
+            {
+                var carried = new List<KeyValuePair<string, StringValues>>(Request.Query);
+                foreach (var kv in form!)
+                    if (!Request.Query.ContainsKey(kv.Key)) carried.Add(kv);
+                _actionUrl = $"{Request.PathBase}{Request.Path}{QueryString.Create(carried)}";
+                if (requestResource.Count == 0) requestResource = form!["resource"];
+            }
 
             // --- phase 1: identify the client. Errors cannot be redirected yet. ---
             var brand = await BuildBrandAsync(null);
@@ -145,6 +201,42 @@ namespace Ark.oAuth.Oidc.Endpoints
 
             try
             {
+                // OIDC Core §3.1.2.6. Request objects are not supported, and discovery says so
+                // (request_parameter_supported: false), but the parameter used to be ignored: the
+                // request then ran on its plain parameters, whatever the object said. It is refused
+                // instead, from here, where the client and the redirect URI are known good. A
+                // pushed request's parameters are read the same way. PAR's own request_uri is not a
+                // request object and is handled above. Ark.oAuth.Oidc's clients never send one.
+                if (!string.IsNullOrEmpty(p.GetValueOrDefault("request")))
+                {
+                    var ignore = ServerConfig.Compat?.IgnoreRequestObject == true;
+                    // Once per request, on arrival, not again on its own sign-in and consent posts.
+                    // The client only: the object is the application's, and may carry anything.
+                    if (!ownForm)
+                        _da.Log(ignore ? "authorize_request_object_ignored" : "authorize_request_object_refused",
+                            tenant.tenant_id,
+                            ignore ? "request object ignored (Compat:IgnoreRequestObject)" : "request object refused: request_not_supported",
+                            $"client: {client.client_id}", "warn");
+                    if (!ignore)
+                    {
+                        // The object is not processed, but the refusal goes back the way the request
+                        // asked: OIDC Core §6.1 needs only response_type and client_id outside the
+                        // object, so response_mode and state may be inside it alone (the conformance
+                        // suite's form_post test sends them so). Read unverified, for this answer only,
+                        // and only where the plain parameters say nothing. The redirect URI is the one
+                        // validated above from the plain parameters, and response_mode is one of the
+                        // three this server knows, so the object can say no more than a plain
+                        // parameter could.
+                        var (innerMode, innerState) = PeekRequestObject(p.GetValueOrDefault("request"));
+                        if (string.IsNullOrEmpty(p.GetValueOrDefault("response_mode")) && innerMode is "query" or "fragment" or "form_post")
+                            responseMode = innerMode;
+                        if (string.IsNullOrEmpty(state) && !string.IsNullOrEmpty(innerState))
+                            state = innerState;
+                        throw new OAuthException(OAuthErrorCodes.RequestNotSupported,
+                            "request objects (the request parameter) are not supported; send the parameters themselves, or push them (PAR).");
+                    }
+                }
+
                 var responseType = p.GetValueOrDefault("response_type");
                 if (string.IsNullOrWhiteSpace(responseType))
                     throw OAuthException.InvalidRequest("response_type is required.");
@@ -175,21 +267,41 @@ namespace Ark.oAuth.Oidc.Endpoints
                 // of several values: a second one must not go unnoticed. Not off the query of a pushed
                 // request, whose parameters replace it entirely (RFC 9126 §4).
                 var resource = await InteractiveResourceAsync(tenant, ep, client,
-                    (string.IsNullOrEmpty(requestUri) ? Request.Query["resource"] : default).Append(p.GetValueOrDefault("resource")));
+                    (string.IsNullOrEmpty(requestUri) ? requestResource : default).Append(p.GetValueOrDefault("resource")));
                 var prompt = (p.GetValueOrDefault("prompt") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 var nonce = p.GetValueOrDefault("nonce");
+
+                // Only this server's own forms act, and only after their anti-forgery check.
+                var action = ownForm ? form!["ark_action"].ToString() : null;
 
                 // --- authentication ---
                 var session = await _grants.GetSessionByCookieAsync(Request.Cookies[SessionCookie]);
                 if (session != null && !string.Equals(session.tenant_id, tenant.tenant_id, StringComparison.OrdinalIgnoreCase))
                     session = null;
 
-                // max_age forces re-authentication once the existing session is too old
-                if (session != null && int.TryParse(p.GetValueOrDefault("max_age"), out var maxAge) && maxAge >= 0)
+                // prompt=login and max_age ask for a fresh sign-in when the request arrives. The
+                // consent form posts back to the same URL, both still in it, so applied to that
+                // answer they dropped the session the sign-in had just made, and the person went
+                // round sign-in and consent for ever (every account switch, with require_consent).
+                // They are skipped only for an Allow or Deny that carries the proof the consent page
+                // was given when it was drawn straight after a sign-in in this same request
+                // (FreshSignInProof): bound to that session and to this request's URL, and short-
+                // lived. Without it, a person at the browser could change the sign-in form's
+                // ark_action to "consent" and be issued a code on the session that was there before,
+                // which matters where the browser cannot drop prompt=login itself (PAR's request_uri).
+                // Never skipped for the sign-in form, whose credentials must replace the session.
+                var answeringConsent = action is "consent" or "deny";
+                var freshAnswer = answeringConsent && session != null
+                                  && IsFreshSignInProof(form![FreshSignInField].ToString(), session);
+                if (!freshAnswer)
                 {
-                    if ((DateTime.UtcNow - session.auth_time).TotalSeconds > maxAge) session = null;
+                    // max_age forces re-authentication once the existing session is too old
+                    if (session != null && int.TryParse(p.GetValueOrDefault("max_age"), out var maxAge) && maxAge >= 0)
+                    {
+                        if ((DateTime.UtcNow - session.auth_time).TotalSeconds > maxAge) session = null;
+                    }
+                    if (prompt.Contains("login")) session = null;
                 }
-                if (prompt.Contains("login")) session = null;
 
                 // A session outlives the switch that created it. Deactivating a user revokes their
                 // sessions, so this is only reached when the flag was flipped straight in the
@@ -236,8 +348,7 @@ namespace Ark.oAuth.Oidc.Endpoints
                     session = null;
                 }
 
-                var action = form?["ark_action"].ToString();
-
+                var signedInNow = false;
                 if (session == null)
                 {
                     if (prompt.Contains("none"))
@@ -252,6 +363,7 @@ namespace Ark.oAuth.Oidc.Endpoints
                             return LoginPage(brand, client, signIn.error, username, tenant);
                         session = signIn.session!;
                         AppendSessionCookie(session!);
+                        signedInNow = true;
                     }
                     else if (signedInWithoutAccess != null)
                     {
@@ -265,6 +377,11 @@ namespace Ark.oAuth.Oidc.Endpoints
                         return LoginPage(brand, client, null, p.GetValueOrDefault("login_hint"), tenant);
                     }
                 }
+
+                // Deny is an answer whether or not consent turned out to be needed: a consent page
+                // that went stale (consent given meanwhile in another tab) must not issue a code.
+                if (action == "deny")
+                    throw new OAuthException(OAuthErrorCodes.AccessDenied, "the user denied the request.");
 
                 // --- consent ---
                 var needsConsent = client.require_consent || Options.AlwaysRequireConsent || prompt.Contains("consent");
@@ -296,13 +413,10 @@ namespace Ark.oAuth.Oidc.Endpoints
                             throw new OAuthException(OAuthErrorCodes.AccessDenied, "the user denied the request.");
                         await _grants.SaveConsentAsync(tenant.tenant_id, client.client_id, session.subject, scopes);
                     }
-                    else if (action == "deny")
-                    {
-                        throw new OAuthException(OAuthErrorCodes.AccessDenied, "the user denied the request.");
-                    }
                     else
                     {
-                        return await ConsentPageAsync(brand, client, session.subject, scopes, tenant);
+                        return await ConsentPageAsync(brand, client, session.subject, scopes, tenant,
+                            signedInNow ? FreshSignInProof(session) : null);
                     }
                 }
 
@@ -520,7 +634,8 @@ namespace Ark.oAuth.Oidc.Endpoints
             });
         }
 
-        private async Task<IActionResult> ConsentPageAsync(OidcBrandModel brand, ArkClient client, string subject, List<string> scopes, ArkTenant tenant)
+        private async Task<IActionResult> ConsentPageAsync(OidcBrandModel brand, ArkClient client, string subject, List<string> scopes, ArkTenant tenant,
+            string? freshSignIn)
         {
             var catalogue = await ArkIdpCache.ScopesAsync(Ctx);
             var models = scopes.Select(s =>
@@ -543,8 +658,37 @@ namespace Ark.oAuth.Oidc.Endpoints
                 ClientUri = RedirectUriValidator.IsWebUrl(client.client_uri) ? client.client_uri : null,
                 Subject = subject,
                 ActionUrl = CurrentUrl(),
+                FreshSignIn = freshSignIn,
                 Scopes = models
             });
+        }
+
+        private const string FreshSignInField = "ark_fresh";
+        private const string FreshSignInPurpose = "Ark.oAuth.Oidc.Authorize.FreshSignIn.v1";
+        private static readonly TimeSpan FreshSignInLifetime = TimeSpan.FromMinutes(10);
+
+        private ITimeLimitedDataProtector FreshSignInProtector() =>
+            HttpContext.RequestServices.GetRequiredService<IDataProtectionProvider>()
+                .CreateProtector(FreshSignInPurpose).ToTimeLimitedDataProtector();
+
+        /// <summary>
+        /// Proof, for the consent form drawn straight after a sign-in in this request, that its
+        /// answer belongs to that sign-in: the new session and the URL the form posts to (which
+        /// carries the request, or its single-use request_uri), protected and valid for ten
+        /// minutes. Only such an answer may skip prompt=login and max_age.
+        /// </summary>
+        private string FreshSignInProof(ArkSession session) =>
+            FreshSignInProtector().Protect($"{session.session_id}\n{CurrentUrl()}", FreshSignInLifetime);
+
+        private bool IsFreshSignInProof(string? proof, ArkSession session)
+        {
+            if (string.IsNullOrEmpty(proof) || proof.Length > 4096) return false;
+            try
+            {
+                return string.Equals(FreshSignInProtector().Unprotect(proof), $"{session.session_id}\n{CurrentUrl()}", StringComparison.Ordinal);
+            }
+            catch (CryptographicException) { return false; }
+            catch (FormatException) { return false; }
         }
 
         private IActionResult ErrorPage(string error, string? description, OidcBrandModel? brand, ArkTenant? tenant)
@@ -558,11 +702,45 @@ namespace Ark.oAuth.Oidc.Endpoints
             });
         }
 
+        /// <summary>
+        /// <c>response_mode</c> and <c>state</c> from a request object's claims, read without
+        /// verifying anything, or nulls. Only a compact JWS (three parts, an unsigned one included)
+        /// is read; an encrypted object (five parts), anything larger than a request object has
+        /// any business being, or anything that does not parse gives nulls. For delivering the
+        /// <c>request_not_supported</c> refusal and nothing else.
+        /// </summary>
+        internal static (string? responseMode, string? state) PeekRequestObject(string? requestObject)
+        {
+            if (string.IsNullOrEmpty(requestObject) || requestObject.Length > 16 * 1024) return (null, null);
+            var parts = requestObject.Split('.');
+            if (parts.Length != 3) return (null, null);
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(Microsoft.IdentityModel.Tokens.Base64UrlEncoder.DecodeBytes(parts[1]));
+                if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object) return (null, null);
+                string? Text(string name) =>
+                    doc.RootElement.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+                var state = Text("state");
+                return (Text("response_mode"), state is { Length: <= 2048 } ? state : null);
+            }
+            catch
+            {
+                return (null, null);
+            }
+        }
+
         private static bool IsProtocolScope(string scope) =>
             string.Equals(scope, "openid", StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>
+        /// Where the sign-in and consent forms post: this URL, query included, so the post resumes
+        /// the same request. For a request that arrived as a POST body, the URL it would have had
+        /// as a GET (see <see cref="Handle"/>).
+        /// </summary>
         private string CurrentUrl() =>
-            $"{Request.PathBase}{Request.Path}{Request.QueryString}";
+            _actionUrl ?? $"{Request.PathBase}{Request.Path}{Request.QueryString}";
+
+        private string? _actionUrl;
 
         private async Task<Dictionary<string, string>> ReadParametersAsync(IFormCollection? form)
         {

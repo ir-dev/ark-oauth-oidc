@@ -41,8 +41,10 @@ def home():
 ```
 
 - **Served for you:** `/login`, `/signin-oidc`, `/logout`, and the `/ark/*` account endpoints.
-- **Register on the provider:** the client, **both** redirect URIs (`…/signin-oidc` and
-  `…/signout-callback-oidc`) byte-for-byte, and a user→client access mapping.
+- **Register on the provider:** the client, the redirect URI `{origin}/signin-oidc` and the
+  post-logout redirect URI `{origin}/` (what `/logout` sends; `auth.setup_model().post_logout_redirect_uri`
+  names it), byte-for-byte, and a user→client access mapping. Not `…/signout-callback-oidc`: that
+  is the .NET handler's, and nothing here serves or sends it.
 - **Mistake:** defining a view at `/login` or `/signin-oidc` — the `before_request` hook owns them.
 
 ---
@@ -169,6 +171,10 @@ def sign_out():
     return ark_sign_out_everywhere(return_url="/")   # local + provider (RP-initiated logout)
 ```
 
+- **Register** `{origin}{return_url}` as a post-logout redirect URI for every `return_url` passed to
+  `ark_sign_out_everywhere` (here `{origin}/`). Each is matched on its own; an unregistered one
+  leaves the user, signed out, on the provider's "return address not registered" page. Or set
+  `post_logout_redirect_uri` once, and register that.
 - Also: `ark_sign_out_locally(return_url)` (local session only), `ark_denied_account()` (who was
   refused). Or build challenge properties with `ArkChallengeProperties.switch_user(return_url, login_hint, prompt)`.
 
@@ -333,6 +339,7 @@ reg.delete(created.client_id, created.registration_access_token)
 model = auth.setup_model()
 model.discovery_ok, model.issuer_mismatch, model.unsupported_scopes
 model.redirect_uri            # register this exactly
+model.post_logout_redirect_uri  # and this: the address /logout sends
 model.admin_console_url, model.integration_page_url
 
 # without a request (e.g. CI): client.check_setup() returns a dict whose "problems" read as sentences.

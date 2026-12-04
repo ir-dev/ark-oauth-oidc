@@ -358,6 +358,86 @@ def test_end_session_url(idp):
     assert query["state"] == "s"
 
 
+def _visit(url, form=None):
+    """One request, no redirect followed: (status, Location, body)."""
+    import urllib.error
+    import urllib.request
+    from urllib.parse import urlencode
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_args, **_kwargs):
+            return None
+
+    data = urlencode(form).encode() if form is not None else None
+    try:
+        with urllib.request.build_opener(NoRedirect).open(urllib.request.Request(url, data=data)) as r:
+            return r.status, r.headers.get("Location"), r.read().decode()
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers.get("Location"), error.read().decode()
+
+
+def test_sign_out_with_an_id_token_returns_straight_to_the_application(idp):
+    client = public_client(idp, post_logout_redirect_uri="http://127.0.0.1:9999/")
+    transaction = client.create_authorization_url()
+    tokens = client.handle_callback(follow(client, transaction), transaction)
+
+    url = client.end_session_url(id_token_hint=tokens.id_token, state="bye")
+    query = dict((k, v[0]) for k, v in parse_qs(urlparse(url).query).items())
+    assert query["id_token_hint"] == tokens.id_token and query["client_id"] == "web-app"
+
+    status, location, _ = _visit(url)
+    assert (status, location) == (302, "http://127.0.0.1:9999/?state=bye"), "no confirmation page"
+
+
+def test_sign_out_without_an_id_token_is_confirmed_first(idp):
+    client = public_client(idp, post_logout_redirect_uri="http://127.0.0.1:9999/")
+    url = client.end_session_url(state="bye")
+    query = dict((k, v[0]) for k, v in parse_qs(urlparse(url).query).items())
+    assert query["client_id"] == "web-app" and "id_token_hint" not in query
+
+    status, location, body = _visit(url)
+    assert status == 200 and location is None and "<h1>Sign out?</h1>" in body
+
+    # The page's own button carries the request on, and only then is the user sent back.
+    confirmed = {**query, "ark_action": "logout"}
+    assert _visit(url.split("?")[0], confirmed)[:2] == (302, "http://127.0.0.1:9999/?state=bye")
+
+
+def test_a_sign_out_request_that_cannot_be_verified_is_never_redirected(idp):
+    client = public_client(idp, post_logout_redirect_uri="http://127.0.0.1:9999/")
+    transaction = client.create_authorization_url()
+    hint = client.handle_callback(follow(client, transaction), transaction).id_token
+    tampered = hint[:-4] + ("AAAA" if not hint.endswith("AAAA") else "BBBB")
+    endpoint = client.metadata()["end_session_endpoint"]
+
+    cases = {
+        "invalid_id_token_hint": client.end_session_url(id_token_hint=tampered),
+        "id_token_hint_client_mismatch": client.end_session_url(
+            id_token_hint=hint, client_id="confidential-app"
+        ),
+        "client_id_required": f"{endpoint}?post_logout_redirect_uri=http%3A%2F%2F127.0.0.1%3A9999%2F",
+        "post_logout_redirect_uri_not_registered": client.end_session_url(
+            id_token_hint=hint, post_logout_redirect_uri="http://127.0.0.1:9999/elsewhere"
+        ),
+    }
+    for code, url in cases.items():
+        status, location, body = _visit(url)
+        assert (status, location) == (400, None), code
+        assert f"<code>{code}</code>" in body, code
+
+
+def test_a_numeric_updated_at_survives_validation_and_userinfo(idp):
+    """The server sends updated_at as a JSON number (OIDC Core §5.1), where it used to send a string."""
+    client = public_client(idp)
+    transaction = client.create_authorization_url()
+    tokens = client.handle_callback(follow(client, transaction), transaction)
+
+    from_id_token = tokens.claims["updated_at"]
+    from_userinfo = client.user_info(tokens.access_token)["updated_at"]
+    for value in (from_id_token, from_userinfo):
+        assert type(value) is int and value == idp.user["updated_at"]
+
+
 # -- registration ----------------------------------------------------------
 
 

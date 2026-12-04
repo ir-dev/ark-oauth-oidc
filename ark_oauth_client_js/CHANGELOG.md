@@ -2,6 +2,24 @@
 
 ## Next release
 
+No change to this package. It is released with the provider's OpenID Connect conformance fixes
+(`Ark.oAuth.Oidc`, same version) and was tested against them, this version and 2.4.9 alike, with a
+plain page and the React sample: sign-in, refresh, UserInfo, `signoutRedirect()` with the ID token
+and with `client_id` only, and the `prompt=login` account switch. What an application can see:
+
+- **`updated_at` is a number** (seconds since the epoch) in the ID token and UserInfo; it was a date
+  string. Code of yours that parses it as a date has to change.
+- **The account switch no longer loops** at the provider's consent page for a user who had not
+  consented yet (a provider fix; no change here).
+- `signoutRedirect()` already sends `client_id` and the ID token it holds, so the provider's new
+  sign-out error pages are not met in normal use. A return address that is not registered byte for
+  byte now ends on an error page saying so (the user is still signed out).
+
+The test stub now answers as the provider does: `updated_at` as a number, and RP-initiated logout
+that redirects only to a registered address, on a verified hint (any age) or after confirmation.
+
+## 2.4.9
+
 - **The access check runs again with each token refresh.** With `accountSwitch.requireArkClaims` or
   `onEvaluateAccess`, an account that has lost its access becomes `denied` at the next refresh, with
   the way out, and its refresh token is revoked; `refresh()` then rejects with

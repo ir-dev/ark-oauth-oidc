@@ -296,24 +296,35 @@ namespace Ark.oAuth.Oidc.Endpoints
             // The hint counts only once its signature checks out. Read unverified, it named the
             // client but proved nothing — and a hint that proves nothing cannot stand in for the
             // user's confirmation below.
+            //
+            // "No hint" and "a hint that does not verify" are told apart. With none, the request is
+            // asked to confirm, as before. One that was sent and does not verify (a bad signature or
+            // issuer, a key that has been retired, a malformed token, or a hint issued to another
+            // client than client_id names) gets an error page and is never redirected: whoever sent
+            // it cannot be shown to be the application it claims to be. Its age is not held against
+            // it (RP-Initiated Logout 1.0 §2: the OP SHOULD accept an expired hint).
+            var hintSent = !string.IsNullOrEmpty(idTokenHint);
             var hintValid = false;
+            string? hintRefusal = null;
             JsonWebToken? hintToken = null;
-            if (!string.IsNullOrEmpty(idTokenHint))
+            if (hintSent)
             {
-                var hint = await _tokens.ValidateIdTokenHintAsync(idTokenHint!, tenant, Endpoints(tenant.tenant_id).Issuer,
-                    TimeSpan.FromMinutes(Math.Max(1, opt.SessionLifetimeMinutes)));
-                if (hint.IsValid)
+                var hint = await _tokens.ValidateIdTokenHintAsync(idTokenHint!, tenant, Endpoints(tenant.tenant_id).Issuer);
+                hintToken = hint.IsValid ? hint.SecurityToken as JsonWebToken : null;
+                if (hintToken == null)
+                    hintRefusal = LogoutHintInvalid;
+                // Identify the client from the hint when one was not named explicitly...
+                else if (string.IsNullOrEmpty(clientId))
                 {
+                    clientId = hintToken.Audiences.FirstOrDefault();
                     hintValid = true;
-                    hintToken = hint.SecurityToken as JsonWebToken;
-                    // Identify the client from the hint when one was not named explicitly.
-                    if (string.IsNullOrEmpty(clientId))
-                        clientId = hintToken?.Audiences.FirstOrDefault();
-                    // ...and when one was, it has to be a client the hint was issued to: the
-                    // post_logout_redirect_uri below is checked against that client's list.
-                    else if (hintToken != null && !hintToken.Audiences.Contains(clientId, StringComparer.OrdinalIgnoreCase))
-                        hintValid = false;
                 }
+                // ...and when one was, it has to be a client the hint was issued to: the
+                // post_logout_redirect_uri below is checked against that client's list.
+                else if (!hintToken.Audiences.Contains(clientId, StringComparer.OrdinalIgnoreCase))
+                    hintRefusal = LogoutHintClientMismatch;
+                else
+                    hintValid = true;
             }
 
             // --- decide what is being signed out ---
@@ -345,6 +356,25 @@ namespace Ark.oAuth.Oidc.Endpoints
                     targetSubjects.Add(session.subject);
                     live = true;
                 }
+            }
+
+            // --- requests that cannot be verified: an error page, never a redirect ---
+            //
+            // L1: a hint was sent and does not verify (above). L3: a return address came with
+            // neither a hint nor a client_id, so there is no client whose registered list it could
+            // be checked against. Either way nothing is ended here and nobody is sent anywhere.
+            // The page carries a Sign out button, and must: an unverifiable hint is exactly what a
+            // key rotation leaves an application holding, and a dead end would leave whoever is
+            // signed in at this browser signed in, for the next person to inherit.
+            var refusal = hintRefusal
+                ?? (!hintSent && string.IsNullOrEmpty(clientId) && !string.IsNullOrEmpty(postLogoutRedirectUri)
+                    ? LogoutNoClient : null);
+            if (refusal != null)
+            {
+                _da.Log("logout_refused", $"{tenant.tenant_id}/oauth2/logout",
+                    "sign-out request not verified: Sign out button offered, no redirect",
+                    $"client: {await AuditClientAsync(tenant, clientId)}, reason: {refusal}", "warn");
+                return LogoutErrorPage(refusal, null, live, report: null);
             }
 
             // A hint stands in for the user's confirmation only when it is about the sessions
@@ -404,7 +434,7 @@ namespace Ark.oAuth.Oidc.Endpoints
 
             _da.Log("logout", $"{tenant.tenant_id}/oauth2/logout",
                 $"{report.SessionsEnded} session(s) ended for {report.SubjectsEnded} user(s)",
-                $"client: {clientId}, notified: {report.Notified}, failed: {report.Failed}, " +
+                $"client: {await AuditClientAsync(tenant, clientId)}, notified: {report.Notified}, failed: {report.Failed}, " +
                 $"not registered: {report.NotRegistered}");
             foreach (var endedSession in ended)
                 Webhooks.ArkWebhookEvents.Raise(HttpContext, endedSession.tenant_id, Webhooks.ArkWebhookEvents.UserSignedOut,
@@ -413,6 +443,9 @@ namespace Ark.oAuth.Oidc.Endpoints
             if (!string.IsNullOrEmpty(postLogoutRedirectUri))
             {
                 var client = await FindClientAsync(tenant, (clientId ?? ""));
+                // A return address registered through another instance a moment ago.
+                if (client != null && !RedirectUriValidator.Matches(client.EffectivePostLogoutRedirectUris, postLogoutRedirectUri!))
+                    client = await FreshClientAsync(client);
 
                 // Only redirect to a URI the client registered — otherwise this is an open redirect.
                 if (client != null && RedirectUriValidator.Matches(client.EffectivePostLogoutRedirectUris, postLogoutRedirectUri!)
@@ -423,6 +456,18 @@ namespace Ark.oAuth.Oidc.Endpoints
                         target += (target.Contains('?') ? "&" : "?") + $"state={Uri.EscapeDataString(state!)}";
                     return Redirect(target);
                 }
+
+                // L2. The sign-out has happened (above); only the way back is refused. Said so,
+                // rather than shown the plain signed-out page, which read as if all was well and
+                // left the application's developer nothing to go on.
+                _da.Log("logout_return_refused", $"{tenant.tenant_id}/oauth2/logout",
+                    "signed out; post_logout_redirect_uri not registered, no redirect",
+                    $"client: {client?.client_id ?? UnknownClient}, reason: {LogoutReturnNotRegistered}", "warn");
+                // Only a client that exists is named: the request's client_id is anybody's text,
+                // and this page carries the server's name and logo.
+                var named = client == null ? null
+                    : new[] { client.display, client.client_name, client.name, client.client_id }.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+                return LogoutErrorPage(LogoutReturnNotRegistered, named, live: false, report);
             }
 
             return View("~/Views/Oidc/LoggedOut.cshtml", new LoggedOutPageModel
@@ -440,6 +485,74 @@ namespace Ark.oAuth.Oidc.Endpoints
                 SubjectsEnded = report.SubjectsEnded,
                 ClientsNotified = report.Notified,
                 ClientsFailed = report.Failed
+            });
+        }
+
+        // Why a sign-out request was not followed as asked. Shown on the page as its error code and
+        // written to the audit line as the reason, so a report quoting either leads here.
+        internal const string LogoutHintInvalid = "invalid_id_token_hint";
+        internal const string LogoutHintClientMismatch = "id_token_hint_client_mismatch";
+        internal const string LogoutNoClient = "client_id_required";
+        internal const string LogoutReturnNotRegistered = "post_logout_redirect_uri_not_registered";
+
+        private const string UnknownClient = "(no such client)";
+
+        /// <summary>
+        /// The client_id for an audit line: only one this tenant has. The request's value is
+        /// unauthenticated text, and the audit trail reads "key: value" facts out of the details,
+        /// so a crafted client_id could otherwise put a user or a reason of its own into the trail.
+        /// </summary>
+        private async Task<string> AuditClientAsync(ArkTenant tenant, string? clientId)
+        {
+            if (string.IsNullOrEmpty(clientId)) return "";
+            var client = await FindClientAsync(tenant, clientId);
+            return client?.client_id ?? UnknownClient;
+        }
+
+        /// <summary>
+        /// The page for a sign-out request that was not followed as asked. Never a redirect.
+        ///
+        /// Before the session ends (<paramref name="report"/> null): the request could not be
+        /// verified, so nothing was ended. While a session is <paramref name="live"/> the page
+        /// offers a Sign out button, a form only this origin can submit, that ends it and stays
+        /// here. After (<paramref name="report"/> given): the user is signed out, and the page says
+        /// why they were not sent back.
+        /// </summary>
+        private IActionResult LogoutErrorPage(string code, string? clientName, bool live, BackChannelLogoutReport? report)
+        {
+            Response.StatusCode = 400;
+            var host = ServerConfig.EmailConfig?.host_company_display ?? "Identity Provider";
+            var app = string.IsNullOrWhiteSpace(clientName) ? "this application" : clientName!;
+            var signedOut = report != null;
+            var description = code switch
+            {
+                LogoutReturnNotRegistered =>
+                    $"This sign-out return address is not registered for {app}. You are signed out.",
+                LogoutNoClient =>
+                    "The application that sent you here did not say who it is, so you cannot be returned to it.",
+                LogoutHintClientMismatch =>
+                    "The sign-out request named one application but carried another application's sign-in, so it could not be verified.",
+                _ =>
+                    "The sign-out request could not be verified, so you have not been returned to the application."
+            };
+            return View("~/Views/Oidc/LogoutError.cshtml", new LogoutErrorPageModel
+            {
+                Brand = new OidcBrandModel
+                {
+                    HostLogo = ServerConfig.EmailConfig?.host_logo,
+                    HostName = host,
+                    PrivacyUrl = ServerConfig.EmailConfig?.privacy_policy_url,
+                    TermsUrl = ServerConfig.EmailConfig?.terms_url
+                },
+                Error = code,
+                Description = description,
+                SignedOut = signedOut,
+                // The button posts nothing but the confirmation: no return address, so no redirect.
+                SignOutUrl = !signedOut && live ? $"{Request.PathBase}{Request.Path}" : null,
+                SessionsEnded = report?.SessionsEnded ?? 0,
+                SubjectsEnded = report?.SubjectsEnded ?? 0,
+                ClientsNotified = report?.Notified ?? 0,
+                ClientsFailed = report?.Failed ?? 0
             });
         }
 

@@ -588,8 +588,7 @@ class ArkFlask:
         try:
             target = self.client.end_session_url(
                 id_token_hint=tokens.id_token if tokens else None,
-                post_logout_redirect_uri=self.client.config.post_logout_redirect_uri
-                or self._absolute(local_or_default(return_to, self.default_return_to)),
+                post_logout_redirect_uri=self._post_logout_redirect_uri(return_to),
             )
         except Exception as error:
             # A tenant with no end_session_endpoint still gets a clean local sign-out.
@@ -800,7 +799,12 @@ class ArkFlask:
     # -- diagnostics ---------------------------------------------------
 
     def setup_model(self):
-        """An :class:`~ark_oauth_client.probe.ArkSetupModel` for the current request."""
+        """
+        An :class:`~ark_oauth_client.probe.ArkSetupModel` for the current request.
+
+        Its ``post_logout_redirect_uri`` is the address ``/logout`` sends. A ``returnUrl`` given to
+        ``/ark/sign-out`` or ``ark_sign_out_everywhere`` is sent as an address of its own.
+        """
         from flask import request
 
         ark = _current_or_none()
@@ -810,6 +814,7 @@ class ArkFlask:
             is_authenticated=bool(ark and ark.is_authenticated),
             signed_in_as=user.get("name") or user.get("email"),
             auth_error=request.args.get("auth_error"),
+            post_logout_redirect_uri=self._post_logout_redirect_uri(),
         )
 
     # -- session plumbing ----------------------------------------------
@@ -1051,6 +1056,23 @@ class ArkFlask:
         configured = self.client.config.redirect_uri
         return configured or self._absolute(self.callback_path)
 
+    def _post_logout_redirect_uri(self, return_to: Optional[str] = None) -> str:
+        """
+        The return address a sign-out sends to the provider, which matches it byte for byte against
+        the client's registration: ``post_logout_redirect_uri`` when configured, else ``return_to``
+        (or ``default_return_to``) on this application's origin. ``setup_model`` reports it with no
+        ``return_to``, which is what ``/logout`` sends.
+
+        Read without building the client, so that the set-up report still answers for an
+        application whose configuration the client refuses.
+        """
+        configured = (
+            self._client.config.post_logout_redirect_uri
+            if self._client is not None
+            else _post_logout_setting(self.config, self._client_options)
+        )
+        return configured or self._absolute(local_or_default(return_to, self.default_return_to))
+
     def _fail(self, error: Exception):
         from flask import Response, redirect
         from urllib.parse import quote
@@ -1250,7 +1272,11 @@ def add_ark_oidc_client(
         app,
         client_options.config,
         events=client_options.events,
-        **{k: v for k, v in options.items() if k in _ARKFLASK_OPTIONS},
+        **{
+            k: v
+            for k, v in options.items()
+            if k in _ARKFLASK_OPTIONS or k in _FORWARDED_CLIENT_OPTIONS
+        },
     )
 
 
@@ -1401,6 +1427,10 @@ _CLIENT_ONLY_OPTIONS = {
     "audience",
 }
 
+#: The client-only keys ``add_ark_oidc_client`` passes on as well. It used to pass on none of them,
+#: so a ``post_logout_redirect_uri`` given to it was dropped without a word.
+_FORWARDED_CLIENT_OPTIONS = {"post_logout_redirect_uri"}
+
 
 def _as_auth_config(config: Any, options: Mapping[str, Any]) -> ArkAuthConfig:
     """Accepts an ArkAuthConfig, a mapping in either spelling, or bare keyword arguments."""
@@ -1416,9 +1446,16 @@ def _as_auth_config(config: Any, options: Mapping[str, Any]) -> ArkAuthConfig:
     return ArkAuthConfig.from_mapping(bare)
 
 
+def _post_logout_setting(config: ArkAuthConfig, options: Mapping[str, Any]) -> Optional[str]:
+    """The configured sign-out return address: a keyword argument first, then the section's key."""
+    return options.get("post_logout_redirect_uri") or config.post_logout_redirect_uri or None
+
+
 def _build_client(config: ArkAuthConfig, options: Mapping[str, Any]) -> ArkOAuthClient:
     """Builds the protocol client from the bound ``ark_oauth_client`` section."""
     passthrough = {k: v for k, v in options.items() if k in _CLIENT_ONLY_OPTIONS}
+    # Validated as an absolute URL by normalize_config, as when it is given to ArkOAuthClient.
+    passthrough["post_logout_redirect_uri"] = _post_logout_setting(config, options)
     return ArkOAuthClient(
         authority=config.resolve_authority(),
         client_id=config.client_id,

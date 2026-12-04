@@ -1,6 +1,6 @@
 [package]
 name = "ark-oauth-client"
-version = "2.4.2"
+version = "2.4.9"
 edition = "2024"
 rust-version = "1.85"
 description = "The OAuth 2.1 / OpenID Connect client for Rust applications, built for Ark.oAuth.Oidc. Authorization code + PKCE with state, nonce, iss and at_hash checks, JWKS rotation, silent refresh, client credentials, dynamic client registration (RFC 7591/7592) and RP-initiated logout - plus an axum integration for interactive sign-in, account switching on a shared browser and claim guards."

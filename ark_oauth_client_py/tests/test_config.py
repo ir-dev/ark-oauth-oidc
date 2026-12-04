@@ -125,6 +125,15 @@ def test_the_python_spelling_binds_too():
     assert config.resolve_authority() == "https://idp.example.com/my_idp"
 
 
+@pytest.mark.parametrize(
+    "key", ["post_logout_redirect_uri", "postLogoutRedirectUri", "PostLogoutRedirectUri"]
+)
+def test_the_sign_out_return_address_binds_in_every_spelling(key):
+    config = ArkAuthConfig.from_mapping({"ark_oauth_client": {key: "https://app.example.com/"}})
+    assert config.post_logout_redirect_uri == "https://app.example.com/"
+    assert ArkAuthConfig().post_logout_redirect_uri is None
+
+
 def test_defaults_match_the_dotnet_client():
     config = ArkAuthConfig()
     assert config.resolve_callback_path() == "/signin-oidc"

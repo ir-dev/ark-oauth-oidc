@@ -45,6 +45,11 @@ downward.
 
 ## Changelog (from the .csproj, newest first)
 
+- **Next release**: the end-session request carries `client_id` (`OnRedirectToIdentityProviderForSignOut`), as the
+  other ports' do. Without it, a sign-out with no saved ID token (*Sign out completely* on `/ark/no-access`, an
+  expired app cookie) gets an error page (`client_id_required`) from the provider's next release instead of the
+  confirmation page. A host that replaces that event sets `ctx.ProtocolMessage.ClientId` itself. Released with
+  `Ark.oAuth.Oidc`'s OpenID Connect conformance fixes; upgrade in either order.
 - **2.4.1**: no change to this package; the same code, API, options and dependencies as 2.4.0,
   published alongside `Ark.oAuth.Oidc` 2.4.1 (the provider's opt-in webhooks module). App and
   provider upgrade in either order.

@@ -2,6 +2,24 @@
 
 ## Next release
 
+No change to this crate. It is released with the provider's OpenID Connect conformance fixes
+(`Ark.oAuth.Oidc`, same version) and was tested against them, this version and 2.4.9 from crates.io
+alike, end to end with an axum app: sign-in, refresh, UserInfo, `/logout` with the ID token and with
+`client_id` only, and the `prompt=login` account switch. What an application can see:
+
+- **`updated_at` is a number** (seconds since the epoch) in the ID token, `user_info()` and the
+  `ArkUser` claims; it was a date string. Code of yours that parses it as a date has to change.
+- **The account switch no longer loops** at the provider's consent page for a user who had not
+  consented yet (a provider fix; no change here).
+- The crate already sends `client_id` and the ID token it holds at sign-out, so the provider's new
+  sign-out error pages are not met in normal use. A return address that is not registered byte for
+  byte now ends on an error page saying so (the user is still signed out).
+
+The test stub now answers as the provider does: `updated_at` as a number, and RP-initiated logout
+that redirects only to a registered address, on a verified hint (any age) or after confirmation.
+
+## 2.4.9
+
 First release of the Rust port: `ark-oauth-client` on crates.io (library `ark_oauth_client`), the
 fourth sibling of `Ark.oAuth.Client` (.NET), `ark-oauth-client` (Python) and `ark-oauth-client-node`,
 at the same version number and with the same names wherever Rust allows.

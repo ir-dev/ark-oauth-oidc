@@ -114,6 +114,8 @@ class ArkSetupModel:
 
     #: The absolute redirect URI this app will send. Register it exactly.
     redirect_uri: str = ""
+    #: The absolute sign-out return address this app will send. Register it exactly, along with any
+    #: other return address the app sends at sign-out: each is matched on its own, byte for byte.
     post_logout_redirect_uri: str = ""
 
     #: This application's own origin, i.e. what it presents as an ``Origin`` header.
@@ -293,15 +295,26 @@ class ArkSetupProbe:
         is_authenticated: bool = False,
         signed_in_as: Optional[str] = None,
         auth_error: Optional[str] = None,
+        post_logout_redirect_uri: Optional[str] = None,
     ) -> ArkSetupModel:
         """
         Builds the full picture: configured values, the provider's metadata, and who is signed in.
 
         ``origin`` is this application's own scheme + host + path base, which is what the absolute
         redirect URI is derived from. The Flask integration fills it in from the request.
+
+        ``post_logout_redirect_uri`` is the sign-out return address the application really sends,
+        for a caller that knows it; the Flask integration passes the one ``/logout`` sends. Without
+        it the report names the configured ``post_logout_redirect_uri``, else ``origin`` +
+        ``signed_out_callback_path``, the address the .NET handler serves.
         """
         config = self._config
         authority = config.resolve_authority()
+        signed_out = (
+            post_logout_redirect_uri
+            or config.post_logout_redirect_uri
+            or origin + (config.signed_out_callback_path or "/signout-callback-oidc")
+        )
 
         model = ArkSetupModel(
             authority=authority,
@@ -311,8 +324,7 @@ class ArkSetupProbe:
             role_claim_type=config.role_claim_type or "role",
             origin=origin,
             redirect_uri=origin + (config.callback_path or "/signin-oidc"),
-            post_logout_redirect_uri=origin
-            + (config.signed_out_callback_path or "/signout-callback-oidc"),
+            post_logout_redirect_uri=signed_out,
             discovery_url=self.discovery_url(authority) if authority else "",
             is_authenticated=is_authenticated,
             signed_in_as=signed_in_as,

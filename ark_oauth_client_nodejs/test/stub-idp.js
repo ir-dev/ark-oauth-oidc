@@ -1,10 +1,12 @@
 import { createServer } from 'node:http';
-import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { createPublicKey, generateKeyPairSync, randomUUID, verify as cryptoVerify } from 'node:crypto';
 import { base64UrlEncode, leftHalfHash, sha256 } from '../src/crypto.js';
 import { signJwt } from '../src/jwt.js';
 
 const TOKEN_EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
+
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /**
  * A stand-in for the Ark identity server, close enough on the wire to test a client against.
@@ -32,7 +34,8 @@ export class StubIdp {
     this.requests = [];
     this.grants = [];
     this.revoked = [];
-    this.user = { sub: 'alice@example.com', name: 'Alice Example', email: 'alice@example.com', email_verified: true };
+    // updated_at is a JSON number, seconds since the epoch (OIDC Core §5.1), as the server sends it.
+    this.user = { sub: 'alice@example.com', name: 'Alice Example', email: 'alice@example.com', email_verified: true, updated_at: 1764547200 };
     this.arkClaims = ['billing.admin', 'reports.read'];
     /** Every authorization request's parameters, in order — where a test reads `prompt`. */
     this.authorizeRequests = [];
@@ -59,8 +62,9 @@ export class StubIdp {
     this.agents = {};
     /** What a user holds at each agent, for tokens issued on their behalf. */
     this.userClaimsAt = {};
+    /** Each client's `postLogoutRedirectUris` is matched byte for byte at logout; a test registers what it sends. */
     this.clients = clients ?? {
-      'web-app': { secret: null, method: 'none', redirectUris: ['http://127.0.0.1:0/signin-oidc'], grants: ['authorization_code', 'refresh_token'] },
+      'web-app': { secret: null, method: 'none', redirectUris: ['http://127.0.0.1:0/signin-oidc'], postLogoutRedirectUris: [], grants: ['authorization_code', 'refresh_token'] },
       'confidential-app': {
         secret: 'top-secret',
         method: 'client_secret_basic',
@@ -111,6 +115,30 @@ export class StubIdp {
   #json(res, status, body) {
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(body));
+  }
+
+  #page(res, status, html) {
+    res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(html);
+  }
+
+  /**
+   * An id_token_hint as the server's ValidateIdTokenHintAsync reads it: an ID token (typ JWT) signed
+   * by a key still published, under this issuer. Lifetime and audience are not checked. The payload
+   * when it verifies, else null.
+   */
+  #verifyIdTokenHint(token) {
+    try {
+      const [h, p, s] = token.split('.');
+      const header = JSON.parse(Buffer.from(h, 'base64url').toString('utf8'));
+      const payload = JSON.parse(Buffer.from(p, 'base64url').toString('utf8'));
+      const key = this.keys.find((k) => k.kid === header.kid);
+      if (!key || header.alg !== 'RS256' || (header.typ ?? 'JWT') !== 'JWT' || payload.iss !== this.issuer) return null;
+      const ok = cryptoVerify('sha256', Buffer.from(`${h}.${p}`), createPublicKey(key.privateKey), Buffer.from(s, 'base64url'));
+      return ok ? payload : null;
+    } catch {
+      return null;
+    }
   }
 
   async #body(req) {
@@ -279,7 +307,8 @@ export class StubIdp {
         name: this.user.name,
         email: this.user.email,
         email_verified: this.user.email_verified,
-        preferred_username: this.user.email
+        preferred_username: this.user.email,
+        ...(this.user.updated_at !== undefined ? { updated_at: this.user.updated_at } : {})
       },
       { key: this.activeKey.privateKey, kid: this.activeKey.kid }
     );
@@ -552,15 +581,54 @@ export class StubIdp {
     }
 
     if (path === '/oauth2/logout') {
-      const target = url.searchParams.get('post_logout_redirect_uri');
+      // Mirrors the server's EndSession (RP-Initiated Logout 1.0) as a client can observe it.
+      const form = req.method === 'POST' ? await this.#body(req) : {};
+      const param = (name) => url.searchParams.get(name) ?? form[name] ?? null;
+      const target = param('post_logout_redirect_uri');
+      const state = param('state');
+      let clientId = param('client_id');
+
+      // A hint counts once its signature and issuer check out, whatever its age. One that was
+      // sent and does not verify, or names another client than client_id, is refused outright.
+      let hint = null;
+      let refusal = null;
+      if (param('id_token_hint')) {
+        hint = this.#verifyIdTokenHint(param('id_token_hint'));
+        const audiences = [].concat(hint?.aud ?? []);
+        if (!hint) refusal = 'invalid_id_token_hint';
+        else if (!clientId) clientId = audiences[0];
+        else if (!audiences.includes(clientId)) refusal = 'id_token_hint_client_mismatch';
+      } else if (!clientId && target) {
+        refusal = 'client_id_required'; // no client whose registered list the return address could be checked against
+      }
+      if (refusal) {
+        return this.#page(res, 400, `<h1>We couldn't verify that sign-out request</h1><p>Error code <code>${refusal}</code></p>`);
+      }
+
+      // Without a verified hint the request is asked to confirm. The server asks only while a session
+      // is live at the browser; the stub keeps no browser session, so it always asks.
+      if (!hint && !(req.method === 'POST' && form.ark_action === 'logout')) {
+        const fields = Object.entries({ post_logout_redirect_uri: target, state, client_id: clientId })
+          .filter(([, value]) => value)
+          .map(([name, value]) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}" />`)
+          .join('');
+        return this.#page(
+          res,
+          200,
+          `<h1>Sign out?</h1><form method="post" action="/${this.tenant}/oauth2/logout"><input type="hidden" name="ark_action" value="logout" />${fields}<button type="submit">Sign out</button></form>`
+        );
+      }
+
+      if (hint?.sid) this.sessions.delete(hint.sid);
       if (target) {
-        const back = new URL(target);
-        if (url.searchParams.get('state')) back.searchParams.set('state', url.searchParams.get('state'));
-        res.writeHead(302, { Location: back.toString() });
+        // Byte for byte, and the sign-out has already happened when the return address is refused.
+        if (!(this.clients[clientId]?.postLogoutRedirectUris ?? []).includes(target)) {
+          return this.#page(res, 400, `<h1>You're signed out</h1><p>Error code <code>post_logout_redirect_uri_not_registered</code></p>`);
+        }
+        res.writeHead(302, { Location: state ? `${target}${target.includes('?') ? '&' : '?'}state=${encodeURIComponent(state)}` : target });
         return res.end();
       }
-      res.writeHead(200, { 'Content-Type': 'text/html' });
-      return res.end('<p>You have been signed out.</p>');
+      return this.#page(res, 200, "<h1>You're signed out</h1>");
     }
 
     if (path === '/a2a/agent-card-security') {

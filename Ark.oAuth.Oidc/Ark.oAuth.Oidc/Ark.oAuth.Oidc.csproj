@@ -30,9 +30,9 @@
 
 	<!-- ============================== Version ============================== -->
 	<PropertyGroup>
-		<Version>2.4.2</Version>
-		<AssemblyVersion>2.4.2.0</AssemblyVersion>
-		<FileVersion>2.4.2.0</FileVersion>
+		<Version>2.4.9</Version>
+		<AssemblyVersion>2.4.9.0</AssemblyVersion>
+		<FileVersion>2.4.9.0</FileVersion>
 	</PropertyGroup>
 
 	<!-- ============================== Package identity ============================== -->
@@ -54,7 +54,58 @@
 		<PackageReadmeFile>README.md</PackageReadmeFile>
 		<DevelopmentDependency>false</DevelopmentDependency>
 		<PackageReleaseNotes>
-Next release — the identity server is an MCP server. On by default; nothing answers without a credential.
+Next release — OpenID Connect conformance fixes. Backward compatible: no application changes its
+configuration or code, nothing new has to be set, and there is no schema change, so the previous version
+can be redeployed over the same database. Seven behaviours change. MIGRATION.md, under "Next release",
+lists each with the symptom it would cause after an upgrade.
+* **POST to /authorize works** (OIDC Core 3.1.2.1). An authorization request sent as a form body is
+  handled like a GET; it got an empty 400. The sign-in, consent and deny forms are still checked for
+  their anti-forgery token, now by hand, and refused exactly as before. A POSTed request does not carry
+  the SameSite=Lax session cookie, so it gets the sign-in page rather than single sign-on.
+* **updated_at is a number**, seconds since the epoch (OIDC Core 5.1), in the ID token, UserInfo and the
+  MCP my_profile tool. It was the stored date string, which is now left out when it does not read as a
+  date. An application that parses it as a date string has to change. Tokens issued before the upgrade
+  carry the string until they expire.
+* **A request object is refused** with request_not_supported (OIDC Core 3.1.2.6), at the redirect URI
+  once the client and redirect URI are known good, with the request's response_mode and state (taken from
+  the object, for that answer alone, when only the object carries them). It was silently ignored,
+  although discovery says request_parameter_supported: false. A request object pushed through PAR is refused at /authorize the
+  same way; PAR itself is unchanged. ark_oauth_server:Compat:IgnoreRequestObject=true brings the old
+  behaviour back for an application that still sends one. Either way the audit trail names the client
+  (authorize_request_object_refused / _ignored), never the object.
+* **Sign-out** (RP-Initiated Logout 1.0):
+  - A genuine id_token_hint is accepted whatever its age. One older than its expiry plus
+    SessionLifetimeMinutes used to be refused, and the user was asked to confirm. A hint that does not
+    verify (signature, issuer, a retired key, malformed, or issued to another client than client_id
+    names) gets an error page with a Sign out button and is never redirected.
+  - An unregistered post_logout_redirect_uri still signs the user out, then says the address is not
+    registered, where the plain signed-out page used to be shown. A Flask app set up by the Python
+    package's earlier docs registered /signout-callback-oidc while it sends {origin}/: register that
+    address too (ark-oauth-client's CHANGELOG, Next release).
+  - A post_logout_redirect_uri with neither id_token_hint nor client_id gets the same error page, with its
+    Sign out button. With client_id and no hint nothing changes: the confirmation page, then the redirect.
+  - The page names an application only when the client_id belongs to one; anything else is "this
+    application", never the request's text.
+  - Refusals are audited as logout_refused and logout_return_refused, with the reason the page shows. The
+    sign-out audit lines (those two and logout) record a client_id only when it is a client of the tenant,
+    "(no such client)" otherwise: the request's value had reached the audit trail as text it parses.
+* **The account switch no longer loops at the consent page.** prompt=login and max_age asked for a fresh
+  sign-in again when the consent form was answered, because that form posts back to the same address, so
+  the session the sign-in had just made was dropped and the person went round sign-in and consent for
+  ever: on a user's first use of an application, and on every switch to a client with require_consent.
+  They are now skipped only for the Allow or Deny answer to a consent page drawn straight after a sign-in
+  in the same request, which carries a short-lived proof bound to that session and that request
+  (ark_fresh). Any other consent answer, and the sign-in form, are treated as before, so nobody at a
+  browser can answer a pushed (PAR) prompt=login request without signing in. Deny now always reaches the
+  application as access_denied, also where no consent turned out to be needed.
+* The Python, Node, browser and Rust clients send client_id and the ID token they hold, so they do not
+  meet the new sign-out pages in normal use. Ark.oAuth.Client up to 2.4.9 sends only the ID token it
+  saved, so where it holds none (its own no-access page's "Sign out completely", or an application cookie
+  that expired while the IdP session lives) it now gets the error page and its Sign out button instead of
+  the confirmation page. The end state is the same: signed out at the IdP, not sent back. Ark.oAuth.Client
+  from this release sends client_id as well, so it gets the confirmation page and is sent back.
+
+2.4.9 — the identity server is an MCP server. On by default; nothing answers without a credential.
 
 Apart from the security changes, sign-in, discovery, tokens, pages, the management API and existing
 configuration are as in 2.4.2.

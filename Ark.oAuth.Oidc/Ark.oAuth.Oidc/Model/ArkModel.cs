@@ -123,6 +123,11 @@
         public ArkWatchConfig Watch { get; set; } = new ArkWatchConfig();
         /// <summary>The MCP servers: setup, host, tenant and client level. See <see cref="ArkMcpConfig"/>.</summary>
         public ArkMcpConfig Mcp { get; set; } = new ArkMcpConfig();
+        /// <summary>
+        /// Switches that bring an older behaviour back while an application that depends on it is
+        /// fixed. Every one is off by default. See <see cref="ArkCompatConfig"/>.
+        /// </summary>
+        public ArkCompatConfig Compat { get; set; } = new ArkCompatConfig();
 
         /// <summary>The parsed onboarding mode, defaulting to the legacy auto behaviour.</summary>
         public ArkUserPasswordMode EffectiveUserPasswordMode =>
@@ -245,6 +250,24 @@
             Enabled && !string.IsNullOrWhiteSpace(ApiKey)
             && Uri.TryCreate((Endpoint ?? "").Trim(), UriKind.Absolute, out var uri)
             && uri.Scheme is "http" or "https";
+    }
+
+    /// <summary>
+    /// <c>ark_oauth_server:Compat</c>: older behaviours that a standards fix replaced, each one
+    /// brought back by its own switch while an application that relied on it is put right. Every
+    /// switch is off by default, and each refusal or use is still recorded in the audit trail.
+    /// </summary>
+    public class ArkCompatConfig
+    {
+        /// <summary>
+        /// Ignore a <c>request</c> parameter (a request object) on <c>/authorize</c> and run the
+        /// request on its plain parameters, as earlier releases did. Off, such a request is
+        /// refused with <c>request_not_supported</c> (OIDC Core §3.1.2.6), which is what discovery
+        /// has always said (<c>request_parameter_supported: false</c>). Turn it on only for an
+        /// application that sends a request object beside complete plain parameters, until it
+        /// stops: the object's contents are never read either way.
+        /// </summary>
+        public bool IgnoreRequestObject { get; set; }
     }
 
     /// <summary>

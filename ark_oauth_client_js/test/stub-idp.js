@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { createHash, generateKeyPairSync, randomUUID, sign as cryptoSign } from 'node:crypto';
+import { createHash, createPublicKey, generateKeyPairSync, randomUUID, sign as cryptoSign, verify as cryptoVerify } from 'node:crypto';
 
 /**
  * A stand-in for the Ark identity server, close enough on the wire to test a browser client.
@@ -8,13 +8,13 @@ import { createHash, generateKeyPairSync, randomUUID, sign as cryptoSign } from 
  * `at+jwt` access tokens with `ark_claims`; ID tokens with `at_hash`/`c_hash`/`sid`/`auth_time`;
  * `iss` on the authorization response (RFC 9207); public clients authenticating with `client_id`
  * alone and PKCE S256 required; refresh-token rotation where replaying a retired token revokes the
- * family; `prompt=none`/`prompt=login`; RP-initiated logout appending `state` only for a registered
- * post-logout URI; and CORS exactly where the server grants it: discovery, JWKS, token and userinfo,
- * never revoke. (Node's fetch does not enforce CORS; the headers are here so a browser run against
- * this stub behaves like one against the real server.)
+ * family; `prompt=none`/`prompt=login`; `updated_at` as a JSON number (epoch seconds); RP-initiated
+ * logout as the server answers it (see the logout route); and CORS exactly where the server grants
+ * it: discovery, JWKS, token and userinfo, never revoke. (Node's fetch does not enforce CORS; the
+ * headers are here so a browser run against this stub behaves like one against the real server.)
  *
  * `misbehave` lets a test make the server lie (wrong nonce, wrong at_hash, wrong issuer, an unknown
- * key) to prove the client refuses.
+ * key) to prove the client refuses, or bend it (`idTokenLifetime`, for an ID token already past `exp`).
  */
 
 const b64u = (input) => Buffer.from(input).toString('base64url');
@@ -40,7 +40,8 @@ export class StubIdp {
     this.tokenRequests = [];
     this.revocations = [];
     this.logouts = [];
-    this.user = { sub: 'alice@example.com', name: 'Alice Example', email: 'alice@example.com', email_verified: true };
+    // updated_at is a JSON number (epoch seconds), as OIDC Core 5.1 has it and the server sends it.
+    this.user = { sub: 'alice@example.com', name: 'Alice Example', email: 'alice@example.com', email_verified: true, updated_at: 1764806400 };
     this.arkClaims = ['billing.admin', 'reports.read'];
     this.accessTokenLifetime = 3600;
     this.rotateRefreshTokens = true;
@@ -153,7 +154,7 @@ export class StubIdp {
         sub: m.idTokenSubject ?? subject,
         iat: now,
         nbf: now,
-        exp: now + 300,
+        exp: now + (m.idTokenLifetime ?? 300),
         auth_time: authTime,
         ...(nonce ? { nonce: m.nonce ?? nonce } : {}),
         sid: sessionId,
@@ -162,7 +163,8 @@ export class StubIdp {
         name: this.user.name,
         email: this.user.email,
         email_verified: this.user.email_verified,
-        preferred_username: this.user.email
+        preferred_username: this.user.email,
+        updated_at: this.user.updated_at
       },
       m.rogueSigner ? { key: this.rogueKey } : {}
     );
@@ -180,6 +182,20 @@ export class StubIdp {
     }
     if (scopes.includes('openid')) body.id_token = this.#idToken({ clientId, subject, nonce, sessionId, accessToken, code, authTime });
     this.#json(req, res, 200, body, { cors: true });
+  }
+
+  /** The hint's claims when it verifies against a published key and this issuer; null otherwise. Expiry is not checked. */
+  #verifyHint(token) {
+    try {
+      const [h, b, sig] = token.split('.');
+      const { kid } = JSON.parse(Buffer.from(h, 'base64url').toString('utf8'));
+      const key = this.keys.find((k) => k.kid === kid);
+      if (!key || !cryptoVerify('sha256', Buffer.from(`${h}.${b}`), createPublicKey(key.privateKey), Buffer.from(sig, 'base64url'))) return null;
+      const claims = JSON.parse(Buffer.from(b, 'base64url').toString('utf8'));
+      return claims.iss === this.issuer ? claims : null;
+    } catch {
+      return null;
+    }
   }
 
   async #handle(req, res) {
@@ -329,19 +345,49 @@ export class StubIdp {
     }
 
     if (path === '/oauth2/logout') {
-      const p = Object.fromEntries(url.searchParams);
+      // As the server answers RP-initiated logout (OidcTokenManagementController.EndSession):
+      //  - an id_token_hint must verify (signature, issuer; its age is not held against it) and, with
+      //    client_id given, be addressed to it. One that does not gets a 400 page and no redirect;
+      //  - a post_logout_redirect_uri with neither a hint nor a client_id gets the same 400 page;
+      //  - no valid hint while a session is live: the "Sign out?" page, confirmed by a POST of
+      //    ark_action=logout (the real form also carries an anti-forgery token);
+      //  - an unregistered post_logout_redirect_uri: the session ends, then a 400 page, no redirect.
+      const p = { ...Object.fromEntries(url.searchParams), ...(req.method === 'POST' ? await this.#body(req) : {}) };
       this.logouts.push(p);
+      const page = (status, html) => {
+        res.writeHead(status, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+        res.end(html);
+      };
+      const live = Boolean(this.browserSession);
+      let clientId = p.client_id;
+      let hintValid = false;
+      if (p.id_token_hint) {
+        const claims = this.#verifyHint(p.id_token_hint);
+        const aud = claims ? [claims.aud].flat() : [];
+        if (!claims || (clientId && !aud.includes(clientId))) {
+          return page(400, `<h1>We couldn't verify that sign-out request</h1><p>Error code <code>${claims ? 'id_token_hint_client_mismatch' : 'invalid_id_token_hint'}</code></p>`);
+        }
+        clientId ??= aud[0];
+        hintValid = true;
+      } else if (!clientId && p.post_logout_redirect_uri) {
+        return page(400, "<h1>We couldn't verify that sign-out request</h1><p>Error code <code>client_id_required</code></p>");
+      }
+      if (!hintValid && live && !(req.method === 'POST' && p.ark_action === 'logout')) {
+        return page(200, '<h1>Sign out?</h1><form method="post"><input type="hidden" name="ark_action" value="logout"></form>');
+      }
+
       if (this.browserSession) this.sessions.delete(this.browserSession.sessionId);
       this.browserSession = null;
-      const client = this.clients[p.client_id];
-      if (p.post_logout_redirect_uri && client?.postLogoutRedirectUris.includes(p.post_logout_redirect_uri)) {
-        const back = new URL(p.post_logout_redirect_uri);
-        if (p.state) back.searchParams.set('state', p.state);
-        res.writeHead(302, { Location: back.toString() });
-        return res.end();
+      if (p.post_logout_redirect_uri) {
+        if (this.clients[clientId]?.postLogoutRedirectUris.includes(p.post_logout_redirect_uri)) {
+          const back = new URL(p.post_logout_redirect_uri);
+          if (p.state) back.searchParams.set('state', p.state);
+          res.writeHead(302, { Location: back.toString() });
+          return res.end();
+        }
+        return page(400, "<h1>You're signed out</h1><p>This sign-out return address is not registered. Error code <code>post_logout_redirect_uri_not_registered</code></p>");
       }
-      res.writeHead(200, { 'Content-Type': 'text/html' });
-      return res.end('<p>You have been signed out.</p>');
+      return page(200, "<h1>You're signed out</h1>");
     }
 
     return this.#json(req, res, 404, { error: 'invalid_request', error_description: `no endpoint at ${path}.` });

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from urllib.parse import parse_qs, urlparse
 
+import pytest
 from flask import Flask, jsonify
 
-from ark_oauth_client import ArkAccessDeniedReasons, ArkClientEvents
+from ark_oauth_client import ArkAccessDeniedReasons, ArkClientEvents, ArkConfigError
 from ark_oauth_client.flask import (
     add_ark_oidc_api,
     add_ark_oidc_client,
+    ark_flask,
     current_ark,
     get_ark_access_token,
     with_ark_token,
@@ -534,6 +536,8 @@ def test_the_setup_page_reports_what_this_app_will_send(idp):
     assert report["discovery_ok"] is True
     assert report["issuer_mismatch"] is False
     assert report["redirect_uri"].endswith("/signin-oidc")
+    # What /logout sends, not the .NET handler's /signout-callback-oidc, which nothing here serves.
+    assert report["post_logout_redirect_uri"] == "http://localhost/"
     assert report["client_id"] == "web-app"
 
 
@@ -822,6 +826,233 @@ def test_a_link_on_this_site_and_a_typed_address_sign_out_as_before(idp):
             response = client.get("/logout", headers={"Sec-Fetch-Site": site} if site else {})
             assert response.status_code == 302, site
             assert client.get("/").data == b"anonymous"
+
+
+# -- at the provider's end-session endpoint ---------------------------------------
+
+
+def _at_provider(url, form=None):
+    """Follows the sign-out redirect to the provider: (status, Location, body), no redirect taken."""
+    import urllib.error
+    import urllib.request
+    from urllib.parse import urlencode
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_args, **_kwargs):
+            return None
+
+    data = urlencode(form).encode() if form is not None else None
+    try:
+        with urllib.request.build_opener(NoRedirect).open(urllib.request.Request(url, data=data)) as r:
+            return r.status, r.headers.get("Location"), r.read().decode()
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers.get("Location"), error.read().decode()
+
+
+def test_logout_hands_the_provider_the_id_token_and_comes_straight_back(idp):
+    app, auth = make_app(idp)
+    with app.test_client() as client:
+        sign_in(app, client)
+        id_token = auth.store.get(_session_id(client, auth))["tokens"]["id_token"]
+
+        response = client.get("/logout")
+        query = dict((k, v[0]) for k, v in parse_qs(urlparse(response.headers["Location"]).query).items())
+        assert query["id_token_hint"] == id_token
+        assert query["client_id"] == "web-app"
+        assert query["post_logout_redirect_uri"] == "http://localhost/"
+
+        # A verified hint stands in for the user's confirmation: straight back, no page in between.
+        status, location, _ = _at_provider(response.headers["Location"])
+        assert (status, location) == (302, "http://localhost/")
+        assert client.get("/").data == b"anonymous"
+
+
+def test_logout_with_no_id_token_names_the_client_and_the_provider_asks(idp):
+    """A browser signed out of this app alone still has a provider session; /logout ends that too."""
+    from ark_oauth_client.flask import ark_sign_out_locally
+
+    app, _ = make_app(idp)
+    app.add_url_rule("/local-sign-out", "local_sign_out", lambda: ark_sign_out_locally("/"))
+    with app.test_client() as client:
+        sign_in(app, client)
+        client.get("/local-sign-out")
+        assert client.get("/").data == b"anonymous"
+
+        response = client.get("/logout")
+        url = response.headers["Location"]
+        query = dict((k, v[0]) for k, v in parse_qs(urlparse(url).query).items())
+        assert query["client_id"] == "web-app" and "id_token_hint" not in query
+
+        status, location, body = _at_provider(url)
+        assert status == 200 and location is None and "<h1>Sign out?</h1>" in body
+        confirmed = _at_provider(url.split("?")[0], {**query, "ark_action": "logout"})
+        assert confirmed[:2] == (302, "http://localhost/")
+
+
+# -- the sign-out return address ------------------------------------------------------
+
+
+def _query(url):
+    return dict((k, v[0]) for k, v in parse_qs(urlparse(url).query).items())
+
+
+@pytest.mark.parametrize(
+    "headers, origin",
+    [({}, "http://localhost"), ({"X-Forwarded-Proto": "https", "X-Forwarded-Host": "app.example.com"}, "https://app.example.com")],
+)
+@pytest.mark.parametrize("default_return_to", ["/", "/home"])
+def test_the_setup_report_names_the_address_logout_sends(idp, headers, origin, default_return_to):
+    app = Flask(__name__)
+    auth = add_ark_oidc_client(
+        app,
+        {"authority": idp.issuer, "client_id": "web-app", "require_https_metadata": False},
+        cookie_secure=False,
+        secret=SECRET,
+        default_return_to=default_return_to,
+    )
+    app.add_url_rule("/setup", "setup", lambda: jsonify(auth.setup_model().to_dict()))
+    with app.test_client() as client:
+        reported = client.get("/setup", headers=headers).get_json()["post_logout_redirect_uri"]
+        sign_in(app, client)
+        url = client.get("/logout", headers=headers).headers["Location"]
+
+    assert reported == _query(url)["post_logout_redirect_uri"] == origin + default_return_to
+
+
+def test_registered_as_the_setup_report_says_the_provider_sends_the_user_back(idp):
+    app, _ = make_app(idp)
+    with app.test_client() as client:
+        reported = client.get("/setup").get_json()["post_logout_redirect_uri"]
+        sign_in(app, client)
+        url = client.get("/logout").headers["Location"]
+
+    assert reported == "http://localhost/"  # unchanged: what /logout has always sent
+    assert reported in idp.clients["web-app"]["post_logout_redirect_uris"]
+    assert _at_provider(url)[:2] == (302, reported)
+
+
+def test_an_app_registered_by_the_earlier_docs_lands_on_the_providers_error_page(idp):
+    """Registered at /signout-callback-oidc, as the docs used to say: signed out, then a 400 page."""
+    registered = idp.clients["web-app"]["post_logout_redirect_uris"]
+    saved = list(registered)
+    registered[:] = ["http://localhost/signout-callback-oidc"]
+    try:
+        app, _ = make_app(idp)
+        with app.test_client() as client:
+            sign_in(app, client)
+            url = client.get("/logout").headers["Location"]
+            assert client.get("/").data == b"anonymous"
+            status, location, body = _at_provider(url)
+            assert (status, location) == (400, None)
+            assert "post_logout_redirect_uri_not_registered" in body
+
+            # The remedy: register {origin}/ as well.
+            registered.append("http://localhost/")
+            sign_in(app, client)
+            assert _at_provider(client.get("/logout").headers["Location"])[:2] == (302, "http://localhost/")
+    finally:
+        registered[:] = saved
+
+
+def _app_with_sign_out_address(idp, how, address):
+    app = Flask(__name__)
+    section = {"authority": idp.issuer, "client_id": "web-app", "require_https_metadata": False}
+    options = {"cookie_secure": False, "secret": SECRET}
+    if how == "add_ark_oidc_client keyword":
+        auth = add_ark_oidc_client(app, section, post_logout_redirect_uri=address, **options)
+    elif how == "add_ark_oidc_client keywords only":
+        auth = add_ark_oidc_client(app, **section, post_logout_redirect_uri=address, **options)
+    elif how == "config key":
+        auth = add_ark_oidc_client(app, {**section, "post_logout_redirect_uri": address}, **options)
+    elif how == "appsettings section":
+        appsettings = {"ark_oauth_client": {**section, "PostLogoutRedirectUri": address}}
+        auth = add_ark_oidc_client(app, appsettings, **options)
+    else:  # ark_flask, which always honoured it
+        auth = ark_flask(app, **section, post_logout_redirect_uri=address, **options)
+    app.add_url_rule("/setup", "setup", lambda: jsonify(auth.setup_model().to_dict()))
+    return app, auth
+
+
+@pytest.mark.parametrize(
+    "how",
+    [
+        "add_ark_oidc_client keyword",
+        "add_ark_oidc_client keywords only",
+        "config key",
+        "appsettings section",
+        "ark_flask keyword",
+    ],
+)
+def test_a_configured_sign_out_address_is_sent_and_reported(idp, how):
+    address = "http://localhost/signed-out"
+    app, auth = _app_with_sign_out_address(idp, how, address)
+    with app.test_client() as client:
+        assert client.get("/setup").get_json()["post_logout_redirect_uri"] == address
+        sign_in(app, client)
+        logout = _query(client.get("/logout").headers["Location"])
+        sign_in(app, client)
+        everywhere = client.post(
+            "/ark/sign-out", data={"returnUrl": "/billing"}, headers={"Sec-Fetch-Site": "same-origin"}
+        )
+
+    assert auth.client.config.post_logout_redirect_uri == address
+    assert logout["post_logout_redirect_uri"] == address
+    assert _query(everywhere.headers["Location"])["post_logout_redirect_uri"] == address
+
+
+def test_the_setup_report_answers_when_the_client_cannot_be_built():
+    """The report is where a missing authority is shown; naming the sign-out address must not raise."""
+    app = Flask(__name__)
+    auth = add_ark_oidc_client(app, {"client_id": "web-app"}, cookie_secure=False, secret=SECRET)
+    with app.test_request_context("/setup"):
+        model = auth.setup_model()
+
+    assert "authority" in (model.discovery_error or "")
+    assert model.post_logout_redirect_uri == "http://localhost/"
+
+
+def test_a_relative_sign_out_address_is_refused_as_the_client_refuses_it(idp):
+    _, auth = make_app(idp, post_logout_redirect_uri="/signed-out")
+    with pytest.raises(ArkConfigError, match="'post_logout_redirect_uri' must be an absolute URL"):
+        auth.client
+
+
+def test_each_return_url_given_at_sign_out_is_an_address_of_its_own(idp):
+    """/ark/sign-out with no returnUrl sends what the report names; with one, that page's address."""
+    app, _ = make_app(idp)
+    with app.test_client() as client:
+        reported = client.get("/setup").get_json()["post_logout_redirect_uri"]
+        same_origin = {"Sec-Fetch-Site": "same-origin"}
+        sign_in(app, client)
+        plain = client.post("/ark/sign-out", headers=same_origin).headers["Location"]
+        sign_in(app, client)
+        billing = client.post("/ark/sign-out", data={"returnUrl": "/billing"}, headers=same_origin)
+
+    assert _query(plain)["post_logout_redirect_uri"] == reported
+    assert _at_provider(plain)[:2] == (302, reported)
+    url = billing.headers["Location"]
+    assert _query(url)["post_logout_redirect_uri"] == "http://localhost/billing"
+    status, _, body = _at_provider(url)
+    assert status == 400 and "post_logout_redirect_uri_not_registered" in body
+
+
+def test_a_numeric_updated_at_reaches_the_user_from_both_sources(idp):
+    """updated_at is a JSON number now: the ID token, the UserInfo merge and a refresh all keep it one."""
+    idp.access_token_lifetime = 60  # every request refreshes, so the reissued ID token is merged too
+    app, auth = make_app(idp)
+    auth.fetch_user_info = True
+    app.add_url_rule("/updated", "updated", lambda: jsonify(current_ark.user["updated_at"]))
+    with app.test_client() as client:
+        sign_in(app, client)
+        assert any(r["path"].endswith("/oauth2/userinfo") for r in idp.requests)
+        stored = auth.store.get(_session_id(client, auth))["user"]["updated_at"]
+        assert type(stored) is int and stored == idp.user["updated_at"]
+
+        idp.requests.clear()
+        assert client.get("/updated").get_json() == idp.user["updated_at"]
+        assert "refresh_token" in _grants(idp)
+        stored = auth.store.get(_session_id(client, auth))["user"]["updated_at"]
+        assert type(stored) is int
 
 
 # -- what arrives from outside -------------------------------------------------

@@ -3,7 +3,8 @@ Interactive sign-in — the whole integration.
 
     ARK_AUTHORITY=https://idp.example.com/my_idp ARK_CLIENT_ID=my-app python examples/web_app.py
 
-Register http://127.0.0.1:3000/signin-oidc as the redirect URI, then open http://127.0.0.1:3000.
+Register http://127.0.0.1:3000/signin-oidc as the redirect URI and http://127.0.0.1:3000/ as the
+post-logout redirect URI (what /logout sends), then open http://127.0.0.1:3000.
 
 add_ark_oidc_client serves /login, /signin-oidc and /logout, and adds the account-switch endpoints.
 Nothing below deals with a token: the guard decides who may see a page, and current_ark says who

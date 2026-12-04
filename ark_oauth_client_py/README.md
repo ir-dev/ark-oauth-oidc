@@ -125,7 +125,8 @@ setting — so an existing `appsettings.json` can be loaded with `json.load` and
 | `client_secret` | — | Confidential clients only. Omit for SPA, native and CLI clients |
 | `scopes` | `openid profile email offline_access` | `offline_access` is what earns a refresh token |
 | `callback_path` | `/signin-oidc` | Where the provider returns to |
-| `signed_out_callback_path` | `/signout-callback-oidc` | |
+| `post_logout_redirect_uri` | — | The absolute address the provider returns to after sign-out, sent with every sign-out. Unset, `/logout` sends `{origin}/` and `/ark/sign-out` sends `{origin}{returnUrl}`. Also accepted as a keyword argument |
+| `signed_out_callback_path` | `/signout-callback-oidc` | The .NET handler's sign-out callback. The Flask integration does not serve it or send it, so do not register it for a Flask app |
 | `login_path`, `logout_path` | `/login`, `/logout` | |
 | `auth_error_path` | — | Where a failed sign-in lands, with `?auth_error=…`. Otherwise a plain 400 |
 | `cookie_name` | `ark_auth` | |
@@ -158,7 +159,7 @@ plain-http authority, `private_key_jwt` with no key, a `client_secret` alongside
 |---|---|
 | `/login` | Starts a sign-in. `?returnTo=/somewhere` comes back to that page — same-origin paths only |
 | `/signin-oidc` | Completes it |
-| `/logout` | Revokes the refresh token, destroys the session, clears the cookie, then redirects to the provider's `end_session_endpoint`. A link from another site gets a page that asks first |
+| `/logout` | Revokes the refresh token, destroys the session, clears the cookie, then redirects to the provider's `end_session_endpoint`, which returns to `{origin}/` (or `post_logout_redirect_uri`). A link from another site gets a page that asks first |
 | `/ark/no-access` | The built-in access-denied page |
 | `/ark/switch-user` | POST: abandon this account and ask for the sign-in form |
 | `/ark/sign-out` | POST: end this application's session and the provider's |
@@ -462,6 +463,7 @@ activation link instead of a password.
 model = auth.setup_model()      # inside a request
 model.discovery_ok, model.issuer_mismatch, model.unsupported_scopes
 model.redirect_uri              # register this exactly
+model.post_logout_redirect_uri  # and this: the address /logout sends
 model.admin_console_url, model.integration_page_url
 ```
 
@@ -505,7 +507,7 @@ In the admin console at `/{tenant}/admin`, or from the generated setup page at
 | Field | Value |
 |---|---|
 | Redirect URI | Exactly your `redirect_uri`, e.g. `https://app.example.com/signin-oidc` |
-| Post-logout redirect URI | Your `post_logout_redirect_uri` |
+| Post-logout redirect URI | Exactly what the app sends at sign-out. Flask: `{origin}/`, e.g. `https://app.example.com/` (`auth.setup_model().post_logout_redirect_uri` names it), plus `{origin}{returnUrl}` for each `returnUrl` you pass to `/ark/sign-out` or `ark_sign_out_everywhere`; or your `post_logout_redirect_uri` when you set one. `ArkOAuthClient` on its own: the `post_logout_redirect_uri` you send |
 | Grant types | `authorization_code`, `refresh_token` |
 | Scopes | `openid`, `profile`, `email`, `offline_access` |
 | Auth method | `none` for a public client, `client_secret_basic` for a confidential one |
@@ -594,6 +596,7 @@ parity but the legacy cookie/bearer middleware is not reimplemented — it never
 | Symptom | Cause |
 |---|---|
 | `redirect_uri does not match a registered value` | The registered value differs by a character — scheme, port, trailing slash. Matching is exact, with one carve-out for loopback ports |
+| After sign-out the provider says the return address is not registered | The address the app sent is not registered for the client, byte for byte. A Flask app sends `{origin}/` from `/logout` and `{origin}{returnUrl}` from `/ark/sign-out`, not `/signout-callback-oidc`. Register those, or set `post_logout_redirect_uri` and register that. The user is signed out either way |
 | Sign-in fails as though the password were wrong | The user has no access mapping to this client |
 | Signed in as somebody else on a shared machine | SSO answered from the other person's session. Turn on `require_ark_claims` and use `/ark/no-access` |
 | `this sign-in could not be matched to a request from this browser` | The login expired (10 minutes), or the process restarted with the in-memory store |

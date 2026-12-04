@@ -130,6 +130,10 @@ fn build(
     let app = Router::new()
         .route("/", get(|| async { "home" }))
         .route("/me", get(me))
+        .route(
+            "/claims",
+            get(|user: ArkUser| async move { axum::Json(user.claims) }),
+        )
         .route("/maybe", get(maybe))
         .route("/token", get(token))
         .route(
@@ -581,6 +585,76 @@ async fn signing_out_ends_both_sessions_and_comes_back_through_the_callback() {
     // A signed-out callback whose state is not this browser's goes to signed_out_redirect_uri.
     let stray = t.browser.get("/signout-callback-oidc?state=forged").await;
     assert_eq!(stray.location(), "/");
+}
+
+#[tokio::test]
+async fn the_logout_path_sends_the_hint_and_the_provider_returns_with_its_state() {
+    let idp = FakeIdp::start().await;
+    let mut t = build(&idp, |_| {}, ArkClientEvents::new());
+    t.browser.sign_in(&idp, "/login").await;
+
+    let out = t.browser.get("/logout?returnTo=/Auth/Login").await;
+    let location = out.location();
+    assert!(location.starts_with(&format!("{}/oauth2/logout?", idp.issuer)));
+    assert_eq!(param(&location, "client_id").as_deref(), Some(CLIENT_ID));
+    assert!(param(&location, "id_token_hint").is_some());
+    let state = param(&location, "state").expect("a state to check on the way back");
+
+    // The stub verifies the hint, so this is a straight redirect: no confirmation page.
+    let (status, back, body) = idp.visit(&location).await;
+    assert_eq!(status, 302, "{body}");
+    let back = back.unwrap();
+    assert_eq!(
+        back,
+        format!("http://127.0.0.1:3000/signout-callback-oidc?state={state}")
+    );
+    let landed = t
+        .browser
+        .get(back.strip_prefix("http://127.0.0.1:3000").unwrap())
+        .await;
+    assert_eq!(landed.location(), "/Auth/Login");
+    assert_eq!(t.browser.get("/maybe").await.body, "nobody");
+}
+
+#[tokio::test]
+async fn a_logout_with_no_session_left_sends_only_the_client_id_and_is_asked_about() {
+    let idp = FakeIdp::start().await;
+    let mut before = build(&idp, |_| {}, ArkClientEvents::new());
+    before.browser.sign_in(&idp, "/login").await;
+
+    // The app restarts: the default memory store is gone, the browser keeps its cookie and the
+    // provider its session. Nothing holds an ID token to send as the hint.
+    let mut t = build(&idp, |_| {}, ArkClientEvents::new());
+    t.browser.jar = before.browser.jar.clone();
+    assert_eq!(t.browser.get("/maybe").await.body, "nobody");
+
+    let out = t.browser.get("/logout").await;
+    let location = out.location();
+    assert!(location.starts_with(&format!("{}/oauth2/logout?", idp.issuer)));
+    assert_eq!(param(&location, "client_id").as_deref(), Some(CLIENT_ID));
+    assert_eq!(param(&location, "id_token_hint"), None);
+    assert_eq!(
+        param(&location, "post_logout_redirect_uri").as_deref(),
+        Some("http://127.0.0.1:3000/signout-callback-oidc")
+    );
+    let (status, back, body) = idp.visit(&location).await;
+    assert_eq!(status, 200);
+    assert_eq!(back, None);
+    assert!(body.contains("<h1>Sign out?</h1>"), "{body}");
+}
+
+#[tokio::test]
+async fn a_numeric_updated_at_reaches_the_user_as_a_number() {
+    let idp = FakeIdp::start().await;
+    let mut t = build(&idp, |_| {}, ArkClientEvents::new());
+    t.browser.sign_in(&idp, "/login").await;
+
+    let page = t.browser.get("/claims").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let claims: serde_json::Value = serde_json::from_str(&page.body).unwrap();
+    assert!(claims["updated_at"].is_i64(), "{}", claims["updated_at"]);
+    assert_eq!(claims["updated_at"], serde_json::json!(UPDATED_AT));
+    assert_eq!(claims["department"], "finance", "UserInfo was merged too");
 }
 
 #[tokio::test]

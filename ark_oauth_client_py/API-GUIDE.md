@@ -22,7 +22,8 @@ Exact public API (import root `ark_oauth_client`, Flask helpers `ark_oauth_clien
 **`ArkFlask` methods:** `require_auth(claims=(), scopes=())`, `require_claims(*claims)`,
 `require_scopes(*scopes)`, `switch_user(return_url=None, login_hint=None)`,
 `sign_out_everywhere(return_url=None)`, `sign_out_locally(return_url=None)`,
-`denied_account() -> ArkDeniedAccount | None`, `setup_model() -> ArkSetupModel`. Properties:
+`denied_account() -> ArkDeniedAccount | None`, `setup_model() -> ArkSetupModel` (its
+`post_logout_redirect_uri` is the address `/logout` sends). Properties:
 `client -> ArkOAuthClient`, `login_path`, `callback_path`, `logout_path`, `store`, `config`, `switch`,
 `events`, `probe`, `client_credentials`, `registration`, `onboarding`.
 
@@ -38,7 +39,8 @@ Exact public API (import root `ark_oauth_client`, Flask helpers `ark_oauth_clien
 | `refresh_leeway_seconds` | `120` | Refresh this long before access-token expiry. |
 | `fetch_user_info` | `False` | Also call `/userinfo` at sign-in, merge into `current_ark.user`. |
 | `return_to_param` | `returnTo` | |
-| `default_return_to` | `/` | |
+| `default_return_to` | `/` | Also the page `/logout` returns to: it sends `{origin}{default_return_to}` as `post_logout_redirect_uri`. |
+| `post_logout_redirect_uri` | — | Absolute; sent with every sign-out in place of the derived address. Also a config key. Validated by `ArkOAuthClient`. |
 | `trust_proxy` | `True` | Honour `X-Forwarded-Proto`/`-Host` for this app's origin, and the last `X-Forwarded-For` entry as the caller's address. |
 | `service_token` | — | `auth_service_tkn` for `AuthClientHelper` onboarding calls. |
 
@@ -79,8 +81,9 @@ existing `appsettings.json` loads unchanged.
 | `client_secret` | — | Omit for public clients (SPA/native/CLI); PKCE is always sent. |
 | `scopes` | `openid profile email offline_access` | `offline_access` earns the refresh token. |
 | `callback_path` | `/signin-oidc` | Do not add a view here. |
-| `signed_out_callback_path` | `/signout-callback-oidc` | |
-| `signed_out_redirect_uri` | — | |
+| `post_logout_redirect_uri` | — | Absolute sign-out return address, sent with every sign-out. Unset: `{origin}/` from `/logout`, `{origin}{returnUrl}` from `/ark/sign-out` / `ark_sign_out_everywhere`. Register what is sent. |
+| `signed_out_callback_path` | `/signout-callback-oidc` | The .NET handler's path. **Not used by the Flask integration**, which neither serves nor sends it. `ArkSetupProbe.probe()` reports `{origin}` + this only when given no other address. |
+| `signed_out_redirect_uri` | — | Where `/logout` lands when the provider has no `end_session_endpoint`. |
 | `login_path` / `logout_path` | `/login` / `/logout` | |
 | `auth_error_path` | — | Failed sign-in redirects here with `?auth_error=…`; else a plain 400. |
 | `cookie_name` | `ark_auth` | |
@@ -153,7 +156,9 @@ authority, `private_key_jwt` with no key, `client_secret` with `token_endpoint_a
 ## Non-browser helpers
 
 **`ArkSetupProbe(config, **http)`**: `probe(*, origin, is_authenticated=False, signed_in_as=None,
-auth_error=None) -> ArkSetupModel`; `read_metadata(authority=None) -> ArkProviderMetadata`;
+auth_error=None, post_logout_redirect_uri=None) -> ArkSetupModel` (`post_logout_redirect_uri`: the
+address the app really sends; else `config.post_logout_redirect_uri`, else `origin` +
+`signed_out_callback_path`; `ArkFlask.setup_model()` passes what `/logout` sends); `read_metadata(authority=None) -> ArkProviderMetadata`;
 `read_trusted_metadata(authority=None)` (the same, refused unless https and the issuer asked for);
 static `discovery_url(authority)`. **`ArkSetupModel`** signals: `discovery_ok`, `discovery_error`,
 `issuer_mismatch`, `unsupported_scopes`, `redirect_uri`, `post_logout_redirect_uri`,

@@ -64,8 +64,8 @@ Flask interactive sign-in
  ├── Import         from ark_oauth_client.flask import add_ark_oidc_client, current_ark
  ├── Entry point    auth = add_ark_oidc_client(app, config, configure=None, **options) -> ArkFlask
  ├── Config         ark_oauth_client: authority, client_id, client_secret?, scopes, callback_path,
- │                  login_path, logout_path, auth_error_path, cookie_name, expire_mins,
- │                  role_claim_type, require_https_metadata, account_switch, use_legacy_flow
+ │                  post_logout_redirect_uri?, login_path, logout_path, auth_error_path, cookie_name,
+ │                  expire_mins, role_claim_type, require_https_metadata, account_switch, use_legacy_flow
  ├── Options        secret, store, cookie_secure/samesite/domain, session_ttl_seconds,
  │                  refresh_leeway_seconds, fetch_user_info, default_return_to, trust_proxy, service_token
  ├── Served paths   /login /signin-oidc /logout /ark/no-access /ark/switch-user /ark/sign-out
@@ -152,7 +152,10 @@ DO NOT:
 - Request scopes the client record does not whitelist — rejected outright. offline_access earns the
   refresh token.
 - Register only one redirect URI, or one that differs by a character. Matching is byte-for-byte
-  (loopback ports excepted); register both the sign-in and post-logout callbacks.
+  (loopback ports excepted); register both {origin}/signin-oidc and the post-logout address the app
+  sends: {origin}/ from /logout (auth.setup_model().post_logout_redirect_uri), plus {origin}{returnUrl}
+  for each returnUrl given to /ark/sign-out, or the post_logout_redirect_uri you set. Never
+  /signout-callback-oidc for a Flask app: that is the .NET handler's, and nothing here serves it.
 - Assume a signed-in user is entitled. On a shared browser SSO can sign in the wrong account with a
   valid token and no ark_claims. Use account_switch.require_ark_claims to refuse at the callback.
 - Grep error message text. Branch on the exception class and ArkOAuthError.error (the RFC 6749 code).
@@ -197,13 +200,15 @@ PRIMARY APIS:
 CONFIGURATION ("ark_oauth_client"):
 authority (required, {BaseUrl}/{TenantId}), client_id (required), client_secret (omit for public),
 scopes (default openid profile email offline_access), callback_path (/signin-oidc),
+post_logout_redirect_uri (unset: /logout sends {origin}/; register what is sent),
 login_path (/login), logout_path (/logout), role_claim_type (role), require_https_metadata (True),
 account_switch.require_ark_claims (False), use_legacy_flow (False, not implemented).
 Options: secret (>=16 chars, same across instances), store (shared for multi-instance), fetch_user_info.
 
 PREFERRED PATTERNS:
 Discovery-driven config; opaque session cookie + server-side store; per-request token read;
-ark_claims -> require_claims; register both redirect URIs byte-for-byte; typed error handling.
+ark_claims -> require_claims; register {origin}/signin-oidc and the sign-out address the app sends
+({origin}/ from /logout) byte-for-byte; typed error handling.
 
 ANTI-PATTERNS:
 Hand-rolled flow; routes at claimed paths; cached token; per-process store behind a load balancer;

@@ -5,8 +5,10 @@
 //! and two published keys across a rotation, `at+jwt` access tokens carrying `ark_claims`, ID tokens
 //! with `at_hash`/`c_hash`, `iss` on the authorization response (RFC 9207), refresh-token rotation
 //! where replaying a retired token revokes the family, scopes as a whitelist, redirect URIs matched
-//! byte for byte, and RFC 7591/7592 registration behind a `client.register` token. The keys are
-//! generated in the test; nothing ever leaves the machine.
+//! byte for byte, RFC 7591/7592 registration behind a `client.register` token, `updated_at` as epoch
+//! seconds, and RP-initiated logout that redirects only on a verified `id_token_hint` and a
+//! registered return address (no hint: the confirmation page; anything unverifiable: a 400 page).
+//! The keys are generated in the test; nothing ever leaves the machine.
 
 #![allow(dead_code)]
 
@@ -36,6 +38,8 @@ pub const MACHINE_ID: &str = "test_idp_machine";
 pub const MACHINE_SECRET: &str = "test-machine-secret";
 pub const SESSION_SECRET: &str = "test-session-secret-not-real";
 pub const APP_HOST: &str = "127.0.0.1:3000";
+/// The user's `updated_at`, as the provider sends it: epoch seconds.
+pub const UPDATED_AT: i64 = 1_764_806_400;
 
 /// One RSA key: the PKCS#8 DER to sign with, and the public JWK the provider publishes.
 #[derive(Clone)]
@@ -243,6 +247,8 @@ impl FakeIdp {
         user.insert("email".into(), json!("alice@example.com"));
         user.insert("preferred_username".into(), json!("alice"));
         user.insert("email_verified".into(), json!(true));
+        // Epoch seconds, a JSON number, in the ID token and UserInfo alike (OIDC Core §5.1).
+        user.insert("updated_at".into(), json!(UPDATED_AT));
         let state = Arc::new(Mutex::new(IdpInner {
             issuer: issuer.clone(),
             active_kid: key.kid.clone(),
@@ -353,6 +359,21 @@ impl FakeIdp {
             "the provider refused the authorize request"
         );
         response.headers()["location"].to_str().unwrap().to_string()
+    }
+
+    /// A browser's GET of a provider URL, redirects not followed: status, `Location`, body.
+    pub async fn visit(&self, url: &str) -> (u16, Option<String>, String) {
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let response = client.get(url).send().await.unwrap();
+        let status = response.status().as_u16();
+        let location = response
+            .headers()
+            .get("location")
+            .map(|v| v.to_str().unwrap().to_string());
+        (status, location, response.text().await.unwrap())
     }
 
     pub fn last_authorize(&self) -> HashMap<String, String> {
@@ -796,22 +817,113 @@ async fn revoke(
     StatusCode::OK.into_response()
 }
 
+/// The `aud` of an ID token this provider signed (any published key, this issuer), or `None` when
+/// it does not verify. Its age is not checked: the server accepts an expired hint.
+fn verify_id_token_hint(s: &IdpInner, token: &str) -> Option<Vec<String>> {
+    let parts: Vec<&str> = token.split('.').collect();
+    let [header, payload, signature] = parts.as_slice() else {
+        return None;
+    };
+    let decode = |part: &str| URL_SAFE_NO_PAD.decode(part).ok();
+    let header: Value = serde_json::from_slice(&decode(header)?).ok()?;
+    let key = s.keys.iter().find(|k| header["kid"] == json!(k.kid))?;
+    let n = decode(key.jwk["n"].as_str()?)?;
+    let e = decode(key.jwk["e"].as_str()?)?;
+    ring::signature::RsaPublicKeyComponents { n: &n, e: &e }
+        .verify(
+            &ring::signature::RSA_PKCS1_2048_8192_SHA256,
+            format!("{}.{payload}", parts[0]).as_bytes(),
+            &decode(signature)?,
+        )
+        .ok()?;
+    let claims: Value = serde_json::from_slice(&decode(payload)?).ok()?;
+    if claims["iss"] != json!(s.issuer) {
+        return None;
+    }
+    match &claims["aud"] {
+        Value::String(aud) => Some(vec![aud.clone()]),
+        Value::Array(list) => Some(
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+fn logout_page(status: StatusCode, body: String) -> Response {
+    (status, axum::response::Html(body)).into_response()
+}
+
+/// L1 / L3: a request that cannot be verified — a 400 page with a Sign out button, never a redirect.
+fn logout_refused(code: &str) -> Response {
+    logout_page(
+        StatusCode::BAD_REQUEST,
+        format!(
+            "<h1>We couldn't verify that sign-out request</h1>\
+             <form method=\"post\"><input type=\"hidden\" name=\"ark_action\" value=\"logout\" />\
+             <button type=\"submit\">Sign out</button></form>\
+             <p>Error code <code>{code}</code></p>"
+        ),
+    )
+}
+
+/// RP-initiated logout as the server answers it (Release A), for what a client can observe. The
+/// stub behaves as if the browser always held a live provider session.
 async fn end_session(
     State(state): State<Shared>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
     let mut s = state.lock().unwrap();
     s.end_session_requests.push(q.clone());
-    let client = s
-        .clients
-        .get(q.get("client_id").map(String::as_str).unwrap_or(""))
-        .cloned();
-    match (q.get("post_logout_redirect_uri"), client) {
-        (Some(target), Some(client)) if client.post_logout_redirect_uris.contains(target) => {
-            let state_param = q.get("state").cloned().unwrap_or_default();
-            redirect_with(target, &[("state", &state_param)])
+    let param = |name: &str| q.get(name).filter(|v| !v.is_empty()).cloned();
+    let target = param("post_logout_redirect_uri");
+    let mut client_id = param("client_id");
+    match param("id_token_hint") {
+        // A genuine hint, whatever its age, stands in for the user's confirmation — but only for
+        // the client it was issued to.
+        Some(hint) => match verify_id_token_hint(&s, &hint) {
+            None => return logout_refused("invalid_id_token_hint"),
+            Some(aud) => match &client_id {
+                None => client_id = aud.first().cloned(),
+                Some(id) if aud.contains(id) => {}
+                Some(_) => return logout_refused("id_token_hint_client_mismatch"),
+            },
+        },
+        // A return address with nobody to check it against.
+        None if client_id.is_none() && target.is_some() => {
+            return logout_refused("client_id_required");
         }
-        _ => (StatusCode::OK, "signed out at the provider").into_response(),
+        // Without a hint the request could have come from any page: the user is asked first.
+        None => {
+            return logout_page(
+                StatusCode::OK,
+                "<h1>Sign out?</h1><form method=\"post\">\
+                 <input type=\"hidden\" name=\"ark_action\" value=\"logout\" />\
+                 <button type=\"submit\">Sign out</button></form>"
+                    .into(),
+            );
+        }
+    }
+    let Some(target) = target else {
+        return logout_page(StatusCode::OK, "<h1>You're signed out</h1>".into());
+    };
+    let registered = client_id
+        .and_then(|id| s.clients.get(&id))
+        .is_some_and(|c| c.post_logout_redirect_uris.contains(&target));
+    if !registered {
+        // L2: signed out, but only to a registered address is anybody sent back.
+        return logout_page(
+            StatusCode::BAD_REQUEST,
+            "<h1>You're signed out</h1><p>This sign-out return address is not registered.</p>\
+             <p>Error code <code>post_logout_redirect_uri_not_registered</code></p>"
+                .into(),
+        );
+    }
+    match param("state") {
+        Some(state_param) => redirect_with(&target, &[("state", &state_param)]),
+        None => (StatusCode::FOUND, [(header::LOCATION, target)]).into_response(),
     }
 }
 

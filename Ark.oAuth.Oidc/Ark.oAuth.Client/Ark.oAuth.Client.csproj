@@ -26,9 +26,9 @@
 
 	<!-- ============================== Version ============================== -->
 	<PropertyGroup>
-		<Version>2.4.2</Version>
-		<AssemblyVersion>2.4.2.0</AssemblyVersion>
-		<FileVersion>2.4.2.0</FileVersion>
+		<Version>2.4.9</Version>
+		<AssemblyVersion>2.4.9.0</AssemblyVersion>
+		<FileVersion>2.4.9.0</FileVersion>
 	</PropertyGroup>
 
 	<!-- ============================== Package identity ============================== -->
@@ -50,7 +50,21 @@
 		<PackageReadmeFile>README.md</PackageReadmeFile>
 		<DevelopmentDependency>false</DevelopmentDependency>
 		<PackageReleaseNotes>
-Next release — security fixes. No API is removed or renamed and nothing has to be configured, but some
+Next release — sign-out names the client. Released with the provider's OpenID Connect conformance fixes
+(Ark.oAuth.Oidc, same version) and tested against them, this client and 2.4.9 alike. No API or option
+changes.
+
+* **The end-session request carries client_id** (RP-Initiated Logout 1.0), as the Python, Node, browser
+  and Rust clients' do; the stock handler sent only the ID token it had saved. Where it had none (the
+  no-access page's "Sign out completely", or an application cookie that expired while the provider's
+  session lived) the provider could not tell whose return addresses to check. From this release of the
+  provider that request gets an error page and a Sign out button, where it used to get the confirmation
+  page; with client_id it gets the confirmation page, then the redirect back. 2.4.9 still signs out
+  there, without being sent back. A host that sets its own OnRedirectToIdentityProviderForSignOut
+  replaces this one: set ctx.ProtocolMessage.ClientId there as well.
+* Against an older provider nothing changes: it accepted client_id and the ID token together.
+
+2.4.9 — security fixes. No API is removed or renamed and nothing has to be configured, but some
 requests that used to pass are now refused:
 
 * **An API that was given no Audience now checks one.** AddArkOidcApi expects the audience the provider

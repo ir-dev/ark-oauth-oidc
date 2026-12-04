@@ -120,6 +120,8 @@ class ArkAuthConfig:
     scopes: Optional[List[str]] = None
 
     callback_path: Optional[str] = None
+    #: The .NET handler's sign-out callback. The Flask integration serves nothing here and does not
+    #: send it; see ``post_logout_redirect_uri``.
     signed_out_callback_path: Optional[str] = None
     signed_out_redirect_uri: Optional[str] = None
 
@@ -148,6 +150,12 @@ class ArkAuthConfig:
     #: move to the standard callback path yet; the legacy flow does not verify ``state`` or
     #: ``nonce`` and derives its PKCE verifier predictably.
     use_legacy_flow: bool = False
+
+    #: The absolute address the provider returns to after sign-out, sent with every sign-out. Left
+    #: unset, the Flask integration sends this application's origin plus the page to land on:
+    #: ``default_return_to`` (``/``) from ``/logout``, and the ``returnUrl`` (else
+    #: ``account_switch.home_path``) from ``/ark/sign-out`` and ``ark_sign_out_everywhere``.
+    post_logout_redirect_uri: Optional[str] = None
 
     def resolve_authority(self) -> str:
         if self.authority and self.authority.strip():

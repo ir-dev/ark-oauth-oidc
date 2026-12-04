@@ -5,7 +5,9 @@ It mirrors what ``Ark.oAuth.Oidc`` actually does rather than what the specs mere
 paths under ``/{tenant}/oauth2/…``, RS256 with a ``kid`` and two published keys across a rotation,
 ``at+jwt`` access tokens carrying ``ark_claims``, ID tokens with ``at_hash``/``c_hash``, ``iss`` on
 the authorization response (RFC 9207), refresh-token rotation where replaying a retired token
-revokes the family, and RFC 6749 §5.2 error bodies with the right status codes.
+revokes the family, RFC 6749 §5.2 error bodies with the right status codes, ``updated_at`` as a
+number, and RP-initiated logout that redirects only to a registered address and only on a verified
+``id_token_hint`` or a confirmation.
 
 The tests are only worth as much as this file's fidelity, so where it differs from the server it
 does so by being stricter, never by being more forgiving.
@@ -14,18 +16,23 @@ does so by being stricter, never by being more forgiving.
 from __future__ import annotations
 
 import base64
+import html
 import json
 import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from ark_oauth_client.crypto import base64url_encode, left_half_hash, sha256
-from ark_oauth_client.jwt import decode_jwt, sign_jwt
+from ark_oauth_client.jwt import decode_jwt, sign_jwt, verify_signature
+
+#: The user's ``updated_at``. The server sends it as a JSON number, seconds since the epoch (OIDC
+#: Core §5.1); earlier releases sent a "yyyy-MM-ddTHH:mm:ss" string.
+UPDATED_AT = 1764720000
 
 
 def _jwk_for(private_key: rsa.RSAPrivateKey, kid: str) -> Dict[str, Any]:
@@ -63,6 +70,7 @@ class StubIdp:
             "name": "Alice Example",
             "email": "alice@example.com",
             "email_verified": True,
+            "updated_at": UPDATED_AT,
         }
         self.ark_claims: List[str] = ["billing.admin", "reports.read"]
         #: Shortened by tests that need to drive the silent-refresh path.
@@ -79,11 +87,15 @@ class StubIdp:
         self.agents: Dict[str, Dict[str, Dict[str, Any]]] = {}
         #: What a user holds at each agent, for tokens issued on their behalf.
         self.user_claims_at: Dict[str, List[str]] = {}
+        #: Return addresses registered for sign-out, matched byte for byte as the server does. The
+        #: Flask test client's origin is http://localhost, and test_client.py uses port 9999.
+        returns = ["http://localhost/", "http://127.0.0.1:9999/"]
         self.clients: Dict[str, Any] = clients or {
             "web-app": {
                 "secret": None,
                 "method": "none",
                 "grants": ["authorization_code", "refresh_token"],
+                "post_logout_redirect_uris": list(returns),
             },
             "confidential-app": {
                 "secret": "top-secret",
@@ -94,6 +106,7 @@ class StubIdp:
                     "client_credentials",
                     "urn:ietf:params:oauth:grant-type:device_code",
                 ],
+                "post_logout_redirect_uris": list(returns),
             },
             "post-app": {
                 "secret": "post-secret",
@@ -194,6 +207,8 @@ class StubIdp:
                 return self._token(handler, body)
             if path == f"{prefix}/oauth2/userinfo":
                 return self._userinfo(handler)
+            if path == f"{prefix}/oauth2/logout":
+                return self._logout(handler, method, {**body, **query})
             if path == f"{prefix}/oauth2/par":
                 return self._par(handler, body)
             if path == f"{prefix}/oauth2/device":
@@ -481,6 +496,67 @@ class StubIdp:
             raise _OAuthFailure("invalid_token", "an access token is required", 401)
         self._json(handler, 200, dict(self.user))
 
+    def _logout(self, handler: BaseHTTPRequestHandler, method: str, params: Dict[str, str]) -> None:
+        """
+        RP-initiated logout, as far as a client can see it. A hint that is sent must verify (any
+        age), and name client_id when that is given; a return address needs a hint or a client_id,
+        and must be registered. Without a hint the user is asked first: the server asks only while a
+        session is live, and the stub always has one. Refusals are 400 pages, never a redirect.
+        """
+        hint = params.get("id_token_hint")
+        client_id = params.get("client_id")
+        target = params.get("post_logout_redirect_uri")
+        if hint:
+            payload = self._verified_hint(hint)
+            audiences = payload.get("aud") if payload else None
+            audiences = audiences if isinstance(audiences, list) else [audiences]
+            if payload is None or (client_id and client_id not in audiences):
+                code = "invalid_id_token_hint" if payload is None else "id_token_hint_client_mismatch"
+                return self._logout_page(handler, 400, "We couldn't verify that sign-out request", code)
+            client_id = client_id or audiences[0]
+        elif target and not client_id:
+            return self._logout_page(handler, 400, "We couldn't verify that sign-out request", "client_id_required")
+        elif not (method == "POST" and params.get("ark_action") == "logout"):
+            fields = {k: params[k] for k in ("post_logout_redirect_uri", "state", "client_id") if params.get(k)}
+            inputs = "".join(
+                f'<input type="hidden" name="{k}" value="{html.escape(v)}">' for k, v in fields.items()
+            )
+            body = (
+                f'<h1>Sign out?</h1><form method="post" action="/{self.tenant}/oauth2/logout">{inputs}'
+                '<input type="hidden" name="ark_action" value="logout"><button>Sign out</button></form>'
+            )
+            return self._html(handler, 200, body)
+
+        if not target:
+            return self._logout_page(handler, 200, "You're signed out")
+        if target not in (self.clients.get(client_id or "") or {}).get("post_logout_redirect_uris", []):
+            return self._logout_page(
+                handler, 400, "You're signed out", "post_logout_redirect_uri_not_registered"
+            )
+        if params.get("state"):
+            target += ("&" if "?" in target else "?") + urlencode({"state": params["state"]})
+        handler.send_response(302)
+        handler.send_header("Location", target)
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+
+    def _verified_hint(self, token: str) -> Optional[Dict[str, Any]]:
+        """An ID token this stub signed with a key it still publishes, under its issuer; else None."""
+        try:
+            decoded = decode_jwt(token)
+            key = next(k for k in self.keys if k["kid"] == decoded.header.get("kid"))
+            if decoded.header.get("typ") != "JWT" or not verify_signature(decoded, key["jwk"]):
+                return None
+            return decoded.payload if decoded.payload.get("iss") == self.issuer else None
+        except Exception:
+            return None
+
+    def _logout_page(
+        self, handler: BaseHTTPRequestHandler, status: int, title: str, code: Optional[str] = None
+    ) -> None:
+        error = f"<p>Error code <code>{code}</code></p>" if code else ""
+        self._html(handler, status, f"<h1>{html.escape(title)}</h1>{error}")
+
     def _par(self, handler: BaseHTTPRequestHandler, form: Dict[str, Any]) -> None:
         self._authenticate_client(handler, form)
         request_uri = f"urn:ietf:params:oauth:request_uri:{uuid.uuid4().hex}"
@@ -664,6 +740,16 @@ class StubIdp:
         payload = json.dumps(body).encode("utf-8")
         handler.send_response(status)
         handler.send_header("Content-Type", "application/json")
+        handler.send_header("Cache-Control", "no-store")
+        handler.send_header("Content-Length", str(len(payload)))
+        handler.end_headers()
+        handler.wfile.write(payload)
+
+    @staticmethod
+    def _html(handler: BaseHTTPRequestHandler, status: int, body: str) -> None:
+        payload = f"<!DOCTYPE html><html><body>{body}</body></html>".encode("utf-8")
+        handler.send_response(status)
+        handler.send_header("Content-Type", "text/html; charset=utf-8")
         handler.send_header("Cache-Control", "no-store")
         handler.send_header("Content-Length", str(len(payload)))
         handler.end_headers()

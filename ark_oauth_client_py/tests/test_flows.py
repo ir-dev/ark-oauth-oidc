@@ -34,11 +34,25 @@ def test_probe_pairs_configuration_with_live_metadata(idp):
     assert model.issuer == idp.issuer
     assert model.issuer_mismatch is False
     assert model.redirect_uri == "https://app.example.com/signin-oidc"
+    # Told nothing about sign-out, the core probe names the .NET handler's address. The Flask
+    # integration tells it what /logout sends (test_flask.py).
     assert model.post_logout_redirect_uri == "https://app.example.com/signout-callback-oidc"
     assert model.supports_dynamic_registration is True
     assert model.supports_client_credentials is True
     assert model.token_endpoint.endswith("/oauth2/token")
     assert model.unsupported_scopes == []
+
+
+def test_probe_names_the_sign_out_address_it_is_given(idp):
+    origin = "https://app.example.com"
+    configured = config_for(idp, post_logout_redirect_uri="https://app.example.com/bye")
+    assert ArkSetupProbe(configured).probe(origin=origin).post_logout_redirect_uri == (
+        "https://app.example.com/bye"
+    )
+
+    told = ArkSetupProbe(configured).probe(origin=origin, post_logout_redirect_uri=f"{origin}/")
+    assert told.post_logout_redirect_uri == "https://app.example.com/"
+    assert told.to_dict()["post_logout_redirect_uri"] == "https://app.example.com/"
 
 
 def test_probe_names_a_scope_the_tenant_does_not_publish(idp):

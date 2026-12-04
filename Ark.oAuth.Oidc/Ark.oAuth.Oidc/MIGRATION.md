@@ -135,7 +135,91 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
 
 ## Behavioural changes by version (from the .csproj notes)
 
-- **Next release — security. Upgrade promptly, and read the first item before you do.**
+- **Next release — OpenID Connect conformance fixes. Backward compatible; nothing to configure.**
+  No application changes its configuration or code, and there is no schema change: redeploying the previous version
+  over the same database brings the old behaviour back. Found by a run of the OpenID Foundation's conformance suite.
+  - **POST to `/{tenant}/oauth2/authorize`** (OIDC Core §3.1.2.1): an authorization request sent as a form body is
+    handled like a GET. It got an empty 400, because `[ValidateAntiForgeryToken]` refused it before it was read. The
+    server's own sign-in, consent and deny forms (`ark_action`) are checked for their anti-forgery token by hand
+    (`IAntiforgery`) and refused exactly as before; a POST without `ark_action` never signs anyone in or consents.
+    Such a POST does not carry the `SameSite=Lax` session cookie when it comes from another site, so it gets the
+    sign-in page, not single sign-on.
+  - **`updated_at` is a JSON number**, seconds since the epoch (OIDC Core §5.1), in the ID token, UserInfo and the MCP
+    `my_profile` tool. It was the stored `yyyy-MM-ddTHH:mm:ss` string; a value that does not read as a date is now
+    left out. Tokens issued before the upgrade carry the string until they expire. No Ark client reads the claim.
+  - **A `request` parameter (request object) gets `error=request_not_supported`** (OIDC Core §3.1.2.6) at the redirect
+    URI, once the client and the redirect URI are validated (before that, the error page). It was ignored and the
+    request ran on its plain parameters, while discovery said `request_parameter_supported: false`. The refusal goes
+    back with the request's `response_mode` and `state`; where only the object carries them (OIDC Core §6.1 requires
+    just `response_type` and `client_id` outside it), they are read from it, unverified, for that answer alone. A request object
+    pushed through PAR is refused at `/authorize` the same way; PAR's own `request_uri` is unchanged.
+    `ark_oauth_server:Compat:IgnoreRequestObject=true` restores the old behaviour while such an application is fixed.
+    Audited as `authorize_request_object_refused` / `authorize_request_object_ignored`, naming the client only.
+  - **Sign-out (`/{tenant}/oauth2/logout`, RP-Initiated Logout 1.0):**
+    - A genuine `id_token_hint` is accepted whatever its age (the OP SHOULD accept expired hints). It was refused once
+      older than its expiry plus `SessionLifetimeMinutes`, which put a confirmation page in front of the user.
+      Signature and issuer are still checked; a key that has been retired is no longer published, so its hints fail.
+    - A hint that is sent and does not verify (signature, issuer, retired key, malformed, or `aud` not the
+      `client_id` the request names) gets an error page and is never redirected. It used to be treated as no hint.
+      The page has a **Sign out** button (POST, anti-forgery) that ends the IdP session and stays on the server, so
+      an unverifiable hint never leaves a shared browser signed in.
+    - An unregistered `post_logout_redirect_uri` still ends the session, then shows "This sign-out return address is
+      not registered for {application}. You are signed out." It showed the plain signed-out page. A Flask app set
+      up by the Python package's earlier docs registered `/signout-callback-oidc` but sends `{origin}/` (and
+      `{origin}{returnUrl}` from `/ark/sign-out`): register those addresses, or set `post_logout_redirect_uri` in
+      the app. The package's `setup_model()` now reports the address it really sends.
+    - A `post_logout_redirect_uri` with neither `id_token_hint` nor `client_id` gets the error page with the Sign out
+      button: there is no client whose list it could be checked against. With `client_id` and no hint nothing
+      changes (confirmation page, then the redirect). With no parameters at all nothing changes either.
+    - Error codes on the pages, also the `reason` of the audit lines `logout_refused` / `logout_return_refused`:
+      `invalid_id_token_hint`, `id_token_hint_client_mismatch`, `client_id_required`,
+      `post_logout_redirect_uri_not_registered`.
+  - **The account switch no longer loops at the consent page.** `prompt=login` and `max_age` were applied again
+    when the consent form was answered, because that form posts back to the request's own address, so the session
+    the sign-in had just made was dropped: sign-in, consent, sign-in, for ever. It hit every client's `prompt=login`
+    account switch on a user's first use of the application, and every switch to a client with `require_consent`
+    (or with `AlwaysRequireConsent` on). They are now skipped only for the Allow / Deny answer to a consent page
+    drawn straight after a sign-in in the same request: that page carries `ark_fresh`, a data-protected proof bound
+    to the new session and to the URL the form posts to (the request, or its single-use `request_uri`), valid ten
+    minutes. Every other consent answer, and the sign-in form, are treated exactly as before, so a sign-in form
+    whose `ark_action` was edited to `consent` gets the sign-in page again: nobody at a browser answers a pushed
+    (PAR) `prompt=login` request without signing in. A consent page shown to a session kept at arrival carries no
+    proof, so a slow Allow past `max_age` asks for the sign-in again, as before. Deny now always reaches the
+    application as `access_denied` (it drew the sign-in page under `prompt=login`, and issued a code where no
+    consent turned out to be needed). The proof uses the data-protection key ring, shared by every instance.
+  - **Sign-out pages and audit lines no longer repeat an unknown `client_id`.** The not-registered page names an
+    application only when the `client_id` belongs to one ("this application" otherwise), and the `logout`,
+    `logout_refused` and `logout_return_refused` audit lines record `(no such client)` for an unknown one: the
+    request's text had reached the audit trail, which reads `key: value` facts out of the details.
+  - The Python, Node, browser and Rust clients send `client_id` and, when they hold one, the hint, so they do not meet
+    the new sign-out pages in normal use. **`Ark.oAuth.Client` up to 2.4.9 sends only the ID token it saved**: the
+    stock OpenID Connect handler has no `client_id` at sign-out. Where it holds none (the library's own
+    `/ark/no-access` page, *Sign out completely*; `/ark/sign-out` after the application cookie expired while the IdP
+    session lives) it now gets the error page (`client_id_required`) and its Sign out button instead of the
+    confirmation page. The end state is the same: signed out at the IdP, not sent back. `Ark.oAuth.Client` from this
+    release names itself at sign-out (`OnRedirectToIdentityProviderForSignOut`), so it gets the confirmation page and
+    the redirect back. An application on an older client can do the same in its own event handler:
+    `ctx.ProtocolMessage.ClientId ??= ctx.Options.ClientId`.
+  - `ArkTokenService.ValidateIdTokenHintAsync(token, tenant, issuer)` is new (no age limit); the overload with
+    `maxAge` is kept for code that calls it.
+
+  **If something broke after upgrading to this release:**
+
+  | Symptom after upgrading | Change | Where to look / fix |
+  |---|---|---|
+  | A sign-in or consent form POST now gets a 400 | POST to `/authorize` (manual anti-forgery check) | `OidcAuthorizeController.AuthorizePost`: are the `ark_idp_csrf` cookie and the form token still sent? Same refusal as before the change |
+  | A third-party application's POSTed authorization request shows the sign-in page instead of single sign-on | POST to `/authorize` (`SameSite=Lax` cookie, by design) | Expected; it got a 400 before |
+  | An application fails to parse `updated_at`, or shows a large number | `updated_at` is epoch seconds | It is a number now (OIDC Core §5.1); fix the application's parsing |
+  | An application gets `error=request_not_supported` | Request objects refused | It sends a `request` object; set `ark_oauth_server:Compat:IgnoreRequestObject=true` while it is fixed |
+  | Users see "We couldn't verify that sign-out request" | Unverifiable `id_token_hint` (code `invalid_id_token_hint` / `id_token_hint_client_mismatch`) | Hint signature or issuer, a retired key, or `client_id` differs from the hint's `aud`; the Sign out button still ends the session |
+  | A user stays signed in at the IdP after sign-out | Sign-out error page done wrong | The error page must end the session on its button (shared-browser trap) |
+  | After sign-out: "return address is not registered" | Unregistered `post_logout_redirect_uri` (code `post_logout_redirect_uri_not_registered`) | Register the exact `post_logout_redirect_uri` on the client, byte for byte |
+  | Every sign-out from a Python (Flask) app ends on "return address is not registered" | The app was registered with `{origin}/signout-callback-oidc`, as the package's earlier docs said; it sends `{origin}/` | Register `{origin}/` (and `{origin}{returnUrl}` for each `returnUrl`), or set `post_logout_redirect_uri` and register that |
+  | Sign-out from a .NET application shows "We couldn't verify that sign-out request" (code `client_id_required`), typically from *Sign out completely* on `/ark/no-access` or after the app cookie expired | Return address with neither hint nor `client_id` | `Ark.oAuth.Client` up to 2.4.9 never sends `client_id` and had no ID token to send. Upgrade `Ark.oAuth.Client`, or set `ProtocolMessage.ClientId` in `OnRedirectToIdentityProviderForSignOut`. The Sign out button on the page still ends the session |
+  | After the upgrade a user with `prompt=login` gets a code without typing a password | Account switch fix (should not happen) | Only a consent/deny answer carrying a valid `ark_fresh` (minted after a sign-in in that request, bound to session and URL, ten minutes) skips the reset. Check the data-protection key ring is the same on every instance; a plain GET can still be stripped of `prompt=login` by the browser, so the application checks `auth_time` |
+  | After the upgrade the account switch asks for the password twice | `ark_fresh` did not verify on the consent answer (another instance with a different key ring, or more than ten minutes on the consent page) | Share the data-protection key ring (`ark_oauth_server:DataProtectionKeys`, or PostgreSQL/MySQL); otherwise sign in again |
+
+- **2.4.9 — security. Upgrade promptly, and read the first item before you do.**
   - **A confidential client without a secret could be authenticated as.** Every release since 2.0 accepted one
     particular value for a client whose secret had never been set, above all the seeded `{tenant}_machine`
     client, which administers the server. Such a client is now always refused. On a server that has not been
@@ -175,7 +259,7 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
   - New data directories are 0700 and SQLite files 0600; existing ones are left as they are, so tighten those by hand.
   - Discovery publishes `ark_access_token_audience`; the client packages use it when no audience is configured, and so
     refuse tokens addressed to one agent or MCP endpoint.
-- **Next release — the server is an MCP server (`MCP.md`). On by default; nothing answers without a credential.**
+- **2.4.9 — the server is an MCP server (`MCP.md`). On by default; nothing answers without a credential.**
   - New routes: `POST /ark-idp/mcp`, `/{tenant}/mcp`, `/{tenant}/mcp/{client_id}`; `GET …/server-card` and
     `…/config` beside each; `GET /.well-known/oauth-protected-resource/…`. `ark_oauth_server:Mcp:Enabled=false`
     removes them all. Only POST is mapped at an endpoint, so a host's own GET page at such a path stays its own.

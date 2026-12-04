@@ -247,13 +247,40 @@ namespace Ark.oAuth.Oidc.Protocol
         }
 
         /// <summary>
-        /// Validates an <c>id_token_hint</c> (RP-Initiated Logout 1.0 §2): an ID token signed by a
-        /// key this server publishes, under its issuer. The spec has the provider accept an expired
-        /// ID token as a hint — signing out an hour after signing in is the normal case — so expiry
-        /// is extended by <paramref name="maxAge"/>, the longest a session it could name lives;
-        /// an older hint proves nothing about any session still open. The audience is not checked,
+        /// Validates an <c>id_token_hint</c> (RP-Initiated Logout 1.0 §2) the way the logout
+        /// endpoint reads it: an ID token signed by a key this server publishes, under its issuer,
+        /// <b>whatever its age</b>. The spec has the provider accept an expired ID token as a hint;
+        /// signing out hours after signing in is the normal case, and a genuine hint that is old
+        /// was refused only to land the user on a confirmation page. Age decides nothing here: the
+        /// endpoint lets a hint stand in for the user's confirmation only when it names a session
+        /// that is live in this browser. Signature and issuer are what make it genuine; a key that
+        /// has been retired is no longer published, so its hints fail. The audience is not checked,
         /// since naming the client is what the hint is read for. <c>typ</c> must be an ID token's,
         /// so an access or logout token cannot stand in for one.
+        /// </summary>
+        public async Task<TokenValidationResult> ValidateIdTokenHintAsync(string token, ArkTenant tenant, string standardIssuer)
+        {
+            var keys = await _keys.GetValidationKeySetAsync(tenant.tenant_id, KidOf(token));
+            var issuers = new[] { standardIssuer, tenant.issuer }
+                .Where(i => !string.IsNullOrEmpty(i)).Distinct().ToArray();
+            return await Handler.ValidateTokenAsync(token, new TokenValidationParameters
+            {
+                ValidateIssuer = true,
+                ValidIssuers = issuers,
+                ValidateAudience = false,
+                ValidateLifetime = false,
+                RequireExpirationTime = true,
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKeys = _keys.GetValidationKeys(keys),
+                ValidTypes = new[] { "JWT" }
+            });
+        }
+
+        /// <summary>
+        /// The same check with an age limit: expiry extended by <paramref name="maxAge"/>. The
+        /// logout endpoint used this, with the session lifetime, until it was found to turn genuine
+        /// hints into confirmation pages; it now uses the overload without a limit. Kept for code
+        /// that calls it.
         /// </summary>
         public async Task<TokenValidationResult> ValidateIdTokenHintAsync(string token, ArkTenant tenant, string standardIssuer, TimeSpan maxAge)
         {

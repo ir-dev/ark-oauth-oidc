@@ -21,12 +21,18 @@ from config import ORIGIN, REQUIRE_HTTPS, client_config
 def main():
     config = ArkAuthConfig.from_mapping(client_config())
 
-    # The renderable view: everything an operator needs to check a registration.
-    model = ArkSetupProbe(config).probe(origin=ORIGIN)
+    # The renderable view: everything an operator needs to check a registration. Outside a request
+    # the probe cannot know what sign-out sends, so it is told: the Flask integration's /logout sends
+    # {origin}/ unless post_logout_redirect_uri is set (auth.setup_model() inside a request says
+    # so itself). Every returnUrl the app passes to /ark/sign-out is one more address to register.
+    model = ArkSetupProbe(config).probe(
+        origin=ORIGIN,
+        post_logout_redirect_uri=config.post_logout_redirect_uri or f"{ORIGIN}/",
+    )
     print(f"authority          : {model.authority}")
     print(f"client_id          : {model.client_id}")
     print(f"redirect_uri       : {model.redirect_uri}   <- register this exactly")
-    print(f"post_logout_uri    : {model.post_logout_redirect_uri}")
+    print(f"post_logout_uri    : {model.post_logout_redirect_uri}   <- and this")
     print(f"discovery          : {'ok' if model.discovery_ok else model.discovery_error}")
 
     if model.discovery_ok:

@@ -421,6 +421,19 @@ describe('calling APIs', () => {
     const info = await client.userInfo();
     assert.equal(info.email, 'alice@example.com');
   });
+
+  test('a numeric updated_at (OIDC Core 5.1, as the server sends it) survives ID token validation and UserInfo', async () => {
+    const { client, state } = await tab.signIn();
+    assert.equal(state.user.updated_at, idp.user.updated_at);
+    assert.equal(typeof state.user.updated_at, 'number');
+    assert.equal(typeof client.getUser().updated_at, 'number');
+    const info = await client.userInfo();
+    assert.equal(info.updated_at, idp.user.updated_at);
+    assert.equal(typeof info.updated_at, 'number');
+    // and a refresh (a new ID token carrying it) keeps it a number
+    await client.refresh();
+    assert.equal(typeof client.getUser().updated_at, 'number');
+  });
 });
 
 describe('signing out', () => {
@@ -450,6 +463,94 @@ describe('signing out', () => {
     await back.init();
     assert.equal(tab.win.path, '/goodbye');
     assert.equal(back.getSnapshot().status, 'unauthenticated');
+  });
+
+  test('a hint past its exp still logs out straight back: client_id and id_token_hint sent, state returned', async () => {
+    idp.misbehave.idTokenLifetime = -30; // already expired, inside the client's 60 s clock tolerance
+    const { client } = await tab.signIn();
+    const { id_token: idToken } = JSON.parse(tab.sessionStorage.getItem(tokensKey(client)));
+    assert.ok(JSON.parse(Buffer.from(idToken.split('.')[1], 'base64url')).exp < Date.now() / 1000);
+
+    await client.signoutRedirect({ returnTo: '/goodbye' });
+    const logout = new URL(tab.win.lastNavigation);
+    assert.equal(logout.searchParams.get('client_id'), 'spa-app');
+    assert.equal(logout.searchParams.get('id_token_hint'), idToken);
+    const state = logout.searchParams.get('state');
+    assert.ok(state);
+
+    const res = await fetch(logout, { redirect: 'manual' });
+    assert.equal(res.status, 302, 'no confirmation page for a genuine hint, whatever its age');
+    const location = new URL(res.headers.get('location'));
+    assert.equal(location.origin + location.pathname, `${APP_ORIGIN}/signout-callback-oidc`);
+    assert.equal(location.searchParams.get('state'), state);
+    assert.equal(idp.browserSession, null, 'the provider session ended');
+
+    const back = tab.load(location.toString());
+    await back.init();
+    assert.equal(tab.win.path, '/goodbye');
+    assert.equal(back.getSnapshot().status, 'unauthenticated');
+  });
+
+  test('with no ID token held, signoutRedirect() sends client_id alone and the provider asks to confirm', async () => {
+    // The honest way to a hint-less logout: a session that holds no ID token. signoutLocal() drops
+    // this app's tokens and leaves the provider session up; signoutRedirect() then has no hint to send.
+    const { client } = await tab.signIn();
+    await client.signoutLocal();
+    assert.ok(idp.browserSession, 'provider session still alive');
+
+    await client.signoutRedirect({ returnTo: '/goodbye' });
+    const logout = new URL(tab.win.lastNavigation);
+    assert.equal(logout.searchParams.get('client_id'), 'spa-app');
+    assert.equal(logout.searchParams.has('id_token_hint'), false);
+    assert.equal(logout.searchParams.get('post_logout_redirect_uri'), `${APP_ORIGIN}/signout-callback-oidc`);
+    const state = logout.searchParams.get('state');
+
+    const res = await fetch(logout, { redirect: 'manual' });
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /<h1>Sign out\?<\/h1>/);
+    assert.ok(idp.browserSession, 'nothing ended before the user confirms');
+
+    // the user confirms: the session ends and the browser goes back with state
+    const confirm = await fetch(logout, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ark_action: 'logout' }) });
+    assert.equal(confirm.status, 302);
+    const location = new URL(confirm.headers.get('location'));
+    assert.equal(location.searchParams.get('state'), state);
+    assert.equal(idp.browserSession, null);
+    const back = tab.load(location.toString());
+    await back.init();
+    assert.equal(tab.win.path, '/goodbye');
+  });
+
+  test('the stub refuses the logouts the server refuses: 400, never a redirect', async () => {
+    const { client } = await tab.signIn();
+    const { id_token: idToken } = JSON.parse(tab.sessionStorage.getItem(tokensKey(client)));
+    await client.signoutRedirect();
+    const good = new URL(tab.win.lastNavigation);
+    const variant = (change) => {
+      const u = new URL(good);
+      for (const [k, v] of Object.entries(change)) (v === null ? u.searchParams.delete(k) : u.searchParams.set(k, v));
+      return u;
+    };
+    const [h, b] = idToken.split('.');
+    const tampered = `${h}.${b}.${'A'.repeat(342)}`;
+    const cases = {
+      'a hint that does not verify': variant({ id_token_hint: tampered }),
+      'a hint for another client': variant({ client_id: 'other-app' }),
+      'a return address with neither hint nor client_id': variant({ id_token_hint: null, client_id: null })
+    };
+    for (const [name, url] of Object.entries(cases)) {
+      const res = await fetch(url, { redirect: 'manual' });
+      assert.equal(res.status, 400, name);
+      assert.equal(res.headers.get('location'), null, name);
+      assert.match(await res.text(), /We couldn't verify that sign-out request/, name);
+      assert.ok(idp.browserSession, `${name}: nothing ended`);
+    }
+    // an unregistered return address: signed out all the same, but not sent there
+    const res = await fetch(variant({ post_logout_redirect_uri: `${APP_ORIGIN}/elsewhere` }), { redirect: 'manual' });
+    assert.equal(res.status, 400);
+    assert.equal(res.headers.get('location'), null);
+    assert.match(await res.text(), /post_logout_redirect_uri_not_registered/);
+    assert.equal(idp.browserSession, null);
   });
 
   test('signoutLocal() leaves the provider session alone', async () => {

@@ -54,6 +54,7 @@ Diagnose against the provider's actual behaviour. Verify .NET changes against a 
 | "<app> has been deactivated…" | The client's `is_active` is false | Shown after password verifies | `POST /activation/client` `is_active:true` | — |
 | Account locked out | `MaxFailedSignIns` consecutive failures | `Oidc:MaxFailedSignIns`/`LockoutMinutes` | Wait `LockoutMinutes`, or adjust the setting | Setting `MaxFailedSignIns=0` in production casually |
 | Admin cannot sign in to the console | The admin's access mapping/redirect URIs drifted from `BaseUrl` | `ReconcileAdminConsoleClient` adds `/signin-oidc`; check `BaseUrl` matches the real host | Set `BaseUrl` to the public root and restart | Hand-editing client rows |
+| Account switch (`prompt=login`) goes sign-in, consent, sign-in… and never returns to the application | Up to 2.4.9: the consent answer posts back to the same URL, `prompt=login` (or `max_age`) dropped the session the sign-in had just made. Hits a user's first use of an application, and every switch to a client with `require_consent` | Trail: sign-in page, consent page, sign-in page again, no code. Fixed in the release after 2.4.9 | Upgrade the server. Until then, sign the user in once without the switch so the consent is stored, and leave `require_consent` off on clients that offer a switch | Turning the account switch off: the next person on a shared browser is then signed in as the previous one |
 
 ## Client integration
 
@@ -63,6 +64,8 @@ Diagnose against the provider's actual behaviour. Verify .NET changes against a 
 | `invalid_scope` | Scope not on the client's whitelist, or scope not in the catalogue | Discovery `scopes_supported`; client `scopes` | Add the scope to the client / catalogue; `ReconcileScopeCatalogue` adds new built-ins on start-up | Assuming unknown scopes are dropped |
 | `invalid_client` on token | Wrong `token_endpoint_auth_method` vs how the client authenticates | Client record vs the request | Match the registered method (basic/post/private_key_jwt/none) | Guessing the method |
 | Client can't discover config | Wrong issuer / `BaseUrl` / tenant in the client's `Authority` | Fetch `{issuer}/.well-known/openid-configuration` | Point the client at `{BaseUrl}/{TenantId}` | Hard-coding endpoints |
+| `error=request_not_supported` at the redirect URI | The application sends a `request` object (OIDC Core §3.1.2.6); earlier releases ignored it | Audit `authorize_request_object_refused` names the client; discovery says `request_parameter_supported: false` | Send the parameters themselves, or push them with PAR. Meanwhile `ark_oauth_server:Compat:IgnoreRequestObject=true` | Leaving the switch on for good |
+| An application fails to read `updated_at` | It is a number of seconds since the epoch (OIDC Core §5.1); it was a date string | Decode the ID token | Read it as Unix seconds | — |
 
 ## CORS / SPA
 
@@ -79,6 +82,11 @@ Diagnose against the provider's actual behaviour. Verify .NET changes against a 
 | A client isn't notified on logout | It registered no `backchannel_logout_uri` | Client record | Register one (console / `/oauth2/register` / provisioning) and implement the receiver | Deriving notified clients from live tokens |
 | Console Sign out leaves the host cookie | `Admin:SignOutUrl` unset (falls back to `end_session_endpoint`) | Config | Point `Admin:SignOutUrl` at a host route that drops the cookie + OIDC scheme | Expecting the package to drop the host cookie |
 | Client configured a front-channel logout that never fires | Front-channel logout is not implemented | Discovery `frontchannel_logout_supported: false` | Use back-channel logout instead | Relying on front-channel |
+| "We couldn't verify that sign-out request", error code `invalid_id_token_hint` | The `id_token_hint` does not verify: signed by a key since retired, a different issuer, or altered | Audit `logout_refused`; the hint's `kid` against `/.well-known/jwks.json` | Press **Sign out** (it ends the session, no redirect); the application should send the ID token it was issued. Retire a key only once its tokens are no longer used as hints | A page with no way to sign out: the session would stay for the next user |
+| Same page, code `id_token_hint_client_mismatch` | `client_id` names a different client than the hint's `aud` | The request's `client_id` and the hint's `aud` | Send the application's own `client_id` with its own ID token | — |
+| Same page, code `client_id_required` | A `post_logout_redirect_uri` came with neither `id_token_hint` nor `client_id` | The logout URL | Send `client_id` (and the hint). `Ark.oAuth.Client` up to 2.4.9 never sends `client_id`, so it lands here whenever it holds no ID token (*Sign out completely* on `/ark/no-access`, an expired app cookie): upgrade it, or set `ctx.ProtocolMessage.ClientId ??= ctx.Options.ClientId` in `OnRedirectToIdentityProviderForSignOut` | Registering wider return addresses |
+| "You're signed out … return address is not registered", code `post_logout_redirect_uri_not_registered` | The `post_logout_redirect_uri` is not on the client's list, byte for byte (a query added counts) | Audit `logout_return_refused`; the client's post-logout URIs | Register the exact address. The user is signed out either way. A Flask app set up by the Python package's earlier docs sends `{origin}/`, not `/signout-callback-oidc`: register `{origin}/` | Prefix or wildcard matching (none exists) |
+| An old but genuine `id_token_hint` used to show "Sign out?" and now signs out at once | Expected: the age limit on hints was removed (RP-Initiated Logout 1.0 §2) | — | — | — |
 
 ## Machine-to-machine / registration
 

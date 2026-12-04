@@ -2,6 +2,25 @@
 
 ## Next release
 
+No change to this package. It is released with the provider's OpenID Connect conformance fixes
+(`Ark.oAuth.Oidc`, same version) and was tested against them, this version and 2.4.9 alike, end to end:
+sign-in, refresh, UserInfo, sign-out with the ID token and with `client_id` only, and the
+`prompt=login` account switch. What an application can see:
+
+- **`updated_at` is a number** (seconds since the epoch) in the ID token, UserInfo and `req.ark.user`;
+  it was a date string. The library passes it through either way. Code of yours that parses it as a
+  date has to change.
+- **The account switch no longer loops** at the provider's consent page for a user who had not
+  consented yet (a provider fix; no change here).
+- `/logout` and `endSessionUrl()` already send `client_id` and the ID token they hold, so the
+  provider's new sign-out error pages are not met in normal use. A return address that is not
+  registered byte for byte now ends on an error page saying so (the user is still signed out).
+
+The test stub now answers as the provider does: `updated_at` as a number, and RP-initiated logout
+that redirects only to a registered address, on a verified hint (any age) or after confirmation.
+
+## 2.4.9
+
 Security fixes. No API is removed or renamed and nothing has to be configured, but some requests that
 used to pass are now refused:
 

@@ -101,9 +101,27 @@ namespace Ark.oAuth.Oidc.Protocol
                 if (parts.Length > 0) result["given_name"] = parts[0];
                 if (parts.Length > 1 && allowed.Contains("family_name")) result["family_name"] = parts[^1];
             }
-            Add("updated_at", user.at);
+            // OIDC Core §5.1: a JSON number, seconds since the epoch. ArkUser.at is a UTC string
+            // (yyyy-MM-ddTHH:mm:ss), and earlier releases passed it through as one. A value that does
+            // not read as a date is left out rather than sent in the wrong type.
+            var updatedAt = UpdatedAt(user.at);
+            if (updatedAt != null) Add("updated_at", updatedAt.Value);
 
             return result;
+        }
+
+        /// <summary>
+        /// <see cref="ArkUser.at"/> as Unix seconds, or null when it is empty or not a date. The
+        /// stored value carries no zone and is written as UTC, so it is read as UTC.
+        /// </summary>
+        internal static long? UpdatedAt(string? at)
+        {
+            if (string.IsNullOrWhiteSpace(at)) return null;
+            return DateTime.TryParse(at, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                    out var parsed)
+                ? new DateTimeOffset(DateTime.SpecifyKind(parsed, DateTimeKind.Utc)).ToUnixTimeSeconds()
+                : null;
         }
 
         /// <summary>The tenant's per-user-per-client authorization claim strings.</summary>

@@ -4,6 +4,7 @@ import { ArkOAuthClient } from '../src/client.js';
 import { ArkCallbackError, ArkOAuthError, ArkTokenError } from '../src/errors.js';
 import { createServer } from 'node:http';
 import { getJson } from '../src/http.js';
+import { signJwt } from '../src/jwt.js';
 import { StubIdp } from './stub-idp.js';
 
 let idp;
@@ -318,6 +319,103 @@ describe('userinfo, introspection, revocation and logout', () => {
     assert.equal(url.searchParams.get('post_logout_redirect_uri'), 'http://127.0.0.1:9999/signed-out');
     assert.equal(url.searchParams.get('client_id'), 'web-app');
     assert.equal(url.searchParams.get('state'), 's1');
+  });
+
+  test('updated_at arrives as a number, and ID token validation and UserInfo both take it', async () => {
+    const client = publicClient();
+    const tx = await client.createAuthorizationUrl();
+    const tokens = await client.handleCallback(await visit(tx.url), tx);
+    assert.equal(typeof tokens.claims.updated_at, 'number');
+    assert.equal(tokens.claims.updated_at, idp.user.updated_at);
+
+    const info = await client.userInfo(tokens.accessToken);
+    assert.equal(typeof info.updated_at, 'number');
+    assert.equal(info.updated_at, idp.user.updated_at);
+  });
+
+  describe('at the end-session endpoint', () => {
+    const SIGNED_OUT = 'http://127.0.0.1:9999/signed-out';
+    const logout = (url) => fetch(url, { redirect: 'manual' });
+
+    async function signIn() {
+      const client = publicClient({ postLogoutRedirectUri: SIGNED_OUT });
+      const tx = await client.createAuthorizationUrl();
+      return { client, tokens: await client.handleCallback(await visit(tx.url), tx) };
+    }
+
+    before(() => {
+      idp.clients['web-app'].postLogoutRedirectUris.push(SIGNED_OUT);
+    });
+
+    test('a genuine hint goes straight back to the registered address, carrying state', async () => {
+      const { client, tokens } = await signIn();
+      const { sid } = JSON.parse(Buffer.from(tokens.idToken.split('.')[1], 'base64url').toString('utf8'));
+      assert.ok(idp.sessions.has(sid));
+
+      const url = new URL(await client.endSessionUrl({ idTokenHint: tokens.idToken, state: 's1' }));
+      assert.equal(url.searchParams.get('id_token_hint'), tokens.idToken);
+      assert.equal(url.searchParams.get('client_id'), 'web-app');
+
+      const response = await logout(url);
+      assert.equal(response.status, 302, 'no confirmation page for a genuine hint');
+      assert.equal(response.headers.get('location'), `${SIGNED_OUT}?state=s1`);
+      assert.equal(idp.sessions.has(sid), false, 'the provider session ended');
+    });
+
+    test('a genuine hint is taken whatever its age', async () => {
+      const { client } = await signIn();
+      const now = Math.floor(Date.now() / 1000);
+      const old = signJwt(
+        { iss: idp.issuer, aud: 'web-app', sub: idp.user.sub, iat: now - 86400, exp: now - 86100, sid: 'sid_long_gone' },
+        { key: idp.activeKey.privateKey, kid: idp.activeKey.kid }
+      );
+      const response = await logout(await client.endSessionUrl({ idTokenHint: old }));
+      assert.equal(response.status, 302);
+      assert.equal(response.headers.get('location'), SIGNED_OUT);
+    });
+
+    test('with no hint the client is still named, and the provider asks before going back', async () => {
+      const client = publicClient({ postLogoutRedirectUri: SIGNED_OUT });
+      const url = new URL(await client.endSessionUrl({ state: 's2' }));
+      assert.equal(url.searchParams.get('client_id'), 'web-app');
+      assert.equal(url.searchParams.has('id_token_hint'), false);
+
+      const asked = await logout(url);
+      assert.equal(asked.status, 200);
+      assert.match(await asked.text(), /<h1>Sign out\?<\/h1>/);
+
+      const confirmed = await fetch(url.origin + url.pathname, {
+        method: 'POST',
+        redirect: 'manual',
+        body: new URLSearchParams({ ark_action: 'logout', client_id: 'web-app', post_logout_redirect_uri: SIGNED_OUT, state: 's2' })
+      });
+      assert.equal(confirmed.status, 302);
+      assert.equal(confirmed.headers.get('location'), `${SIGNED_OUT}?state=s2`);
+    });
+
+    test('a request the provider cannot verify gets an error page and is never redirected', async () => {
+      const { client, tokens } = await signIn();
+      const [h, p, s] = tokens.idToken.split('.');
+      const tampered = `${h}.${p}.${s.slice(0, 10)}${s[10] === 'A' ? 'B' : 'A'}${s.slice(11)}`;
+      const accessToken = tokens.accessToken; // typ at+jwt: not an ID token
+      const bare = new URL(await client.endSessionUrl());
+      bare.searchParams.delete('client_id');
+
+      const cases = [
+        ['a signature that does not verify', await client.endSessionUrl({ idTokenHint: tampered }), 'invalid_id_token_hint'],
+        ['an access token as the hint', await client.endSessionUrl({ idTokenHint: accessToken }), 'invalid_id_token_hint'],
+        ['a hint issued to another client', await client.endSessionUrl({ idTokenHint: tokens.idToken, clientId: 'confidential-app' }), 'id_token_hint_client_mismatch'],
+        ['an unregistered return address', await client.endSessionUrl({ idTokenHint: tokens.idToken, postLogoutRedirectUri: `${SIGNED_OUT}/x` }), 'post_logout_redirect_uri_not_registered'],
+        // The library always names the client, so only a hand-made URL can lack it.
+        ['a return address with neither hint nor client', bare.toString(), 'client_id_required']
+      ];
+      for (const [name, url, code] of cases) {
+        const response = await logout(url);
+        assert.equal(response.status, 400, name);
+        assert.equal(response.headers.get('location'), null, `${name}: never redirected`);
+        assert.match(await response.text(), new RegExp(`<code>${code}</code>`), name);
+      }
+    });
   });
 });
 

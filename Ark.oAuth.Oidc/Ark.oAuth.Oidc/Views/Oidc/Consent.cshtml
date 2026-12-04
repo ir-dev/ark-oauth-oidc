@@ -18,6 +18,10 @@
 
 <form method="post" action="@Model.ActionUrl">
     @Html.AntiForgeryToken()
+    @if (!string.IsNullOrEmpty(Model.FreshSignIn))
+    {
+        <input type="hidden" name="ark_fresh" value="@Model.FreshSignIn" />
+    }
 
     <p style="font-size: calc(13.5px * var(--ark-text-scale, 1));color:var(--ark-fg-muted);margin:0 0 12px;">
         @Model.ClientDisplay is requesting permission to:

@@ -1,0 +1,71 @@
+@model Ark.oAuth.Oidc.Endpoints.LogoutErrorPageModel
+@{
+    Layout = "~/Views/Oidc/_ArkLayout.cshtml";
+    ViewBag.Brand = Model.Brand;
+    ViewBag.PageTitle = $"Sign out · {Model.Brand.HostName}";
+}
+
+@* A sign-out request that was not followed as asked, and is never redirected (RP-Initiated
+   Logout 1.0). Two cases:
+   - It could not be verified (an id_token_hint that does not check out, or a return address with
+     neither a hint nor a client_id). Nothing has ended yet. While a session is live the page MUST
+     offer Sign out: an unverifiable hint is what a key rotation leaves an application holding, and
+     a page with no way out would leave this browser signed in for the next person to use it.
+   - The user is signed out, and the return address was not registered for the application. *@
+
+<div class="ark-icon-badge ark-icon-badge--error" aria-hidden="true">
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+        <circle cx="10" cy="10" r="8.5" stroke="currentColor" stroke-width="1.6" />
+        <path d="M10 5.8v5M10 13.6h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+    </svg>
+</div>
+
+@if (Model.SignedOut)
+{
+    <h1>You're signed out</h1>
+    <p class="ark-sub">@Model.Description</p>
+
+    @if (Model.ClientsNotified > 0)
+    {
+        <p class="ark-meta">
+            @Model.ClientsNotified application@(Model.ClientsNotified == 1 ? " was" : "s were") signed out with you.
+        </p>
+    }
+    @if (Model.ClientsFailed > 0)
+    {
+        <p class="ark-meta">
+            @Model.ClientsFailed application@(Model.ClientsFailed == 1 ? "" : "s") could not be reached
+            and may still be open.
+        </p>
+    }
+    <p class="ark-meta">
+        Whoever looks after the application needs to register this return address exactly as it is sent.
+    </p>
+}
+else
+{
+    <h1>We couldn't verify that sign-out request</h1>
+    <p class="ark-sub">@Model.Description</p>
+
+    @if (Model.SignOutUrl != null)
+    {
+        <p>You are still signed in to @Model.Brand.HostName. Press <strong>Sign out</strong> to finish signing out.</p>
+        <form method="post" action="@Model.SignOutUrl">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="ark_action" value="logout" />
+            <button class="ark-btn ark-btn-primary" type="submit" style="margin-top:6px;">Sign out</button>
+        </form>
+        <p class="ark-meta">
+            On a shared computer, sign out: otherwise the next person to use this browser is signed in as you.
+        </p>
+    }
+    else
+    {
+        <p class="ark-meta">You are not signed in to @Model.Brand.HostName in this browser, so there is nothing to sign out of.</p>
+    }
+}
+
+<p class="ark-meta">
+    Error code <code>@Model.Error</code><br />
+    If this keeps happening, pass this code to whoever supports the application.
+</p>

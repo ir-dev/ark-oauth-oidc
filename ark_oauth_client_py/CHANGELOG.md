@@ -2,6 +2,47 @@
 
 ## Next release
 
+No change on the wire for an application that already works: `/logout`, `/ark/sign-out` and
+`ark_sign_out_everywhere` send what they sent before. (The one exception is below: a
+`post_logout_redirect_uri` given to `add_ark_oidc_client`, which used to be dropped, is now sent.)
+
+It is released with the provider's OpenID Connect conformance fixes (`Ark.oAuth.Oidc`, same
+version), and this version and 2.4.9 were tested against them end to end with a Flask app: sign-in,
+refresh, UserInfo, sign-out with the ID token and with `client_id` only, and the `prompt=login`
+account switch. What an application can see:
+
+- **`updated_at` is a number** (seconds since the epoch) in the ID token, UserInfo and
+  `current_ark.user`; it was a date string. The library passes it through unchanged. Code of yours
+  that parses it as a date has to change.
+- **The account switch no longer loops** at the provider's consent page for a user who had not
+  consented yet (a provider fix; no change here).
+- **The set-up report names the sign-out address the app really sends.** `auth.setup_model()`
+  reported `post_logout_redirect_uri` as `{origin}/signout-callback-oidc`, and the README,
+  AI-RECIPES, TROUBLESHOOTING and `examples/setup_check.py` said to register that. The Flask
+  integration serves nothing there, and has always sent `{origin}/` from `/logout` and
+  `{origin}{returnUrl}` from `/ark/sign-out`. The report now names what `/logout` sends, and the
+  docs say to register it. This matters now because the provider no longer shows "You're signed
+  out" for a return address that is not registered byte for byte; it shows an error page saying the
+  address is not registered. **An app registered by the earlier docs must add `{origin}/`** (and
+  `{origin}{returnUrl}` for each `returnUrl` it signs out to), or set `post_logout_redirect_uri` and
+  register that. Otherwise its users end every sign-out on the provider's "return address not
+  registered" page. They are still signed out.
+- **`add_ark_oidc_client` honours `post_logout_redirect_uri`**, as a keyword argument and as a key of
+  the `ark_oauth_client` section in any spelling (`PostLogoutRedirectUri` too). It used to drop it
+  without a word, while `ark_flask`, `ArkFlask` and a prebuilt `client=` honoured the keyword. It is
+  checked as `ArkOAuthClient` checks it (an absolute http or https URL) when the client is built. If
+  you passed one before, it is sent now: make sure it is registered and that the page exists.
+
+New: `ArkAuthConfig.post_logout_redirect_uri` and `ArkSetupProbe.probe(post_logout_redirect_uri=…)`.
+Given neither, the probe still names `{origin}` + `signed_out_callback_path`, the .NET handler's
+address.
+
+The test stub now answers as the provider does: `updated_at` as a number, and RP-initiated logout
+that redirects only to an address registered byte for byte, on a verified hint (any age) or after
+confirmation, with a 400 page otherwise.
+
+## 2.4.9
+
 Security fixes. No API is removed or renamed and nothing has to be configured, but some requests that
 used to pass are now refused:
 

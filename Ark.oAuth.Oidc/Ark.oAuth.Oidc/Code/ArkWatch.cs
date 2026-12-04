@@ -700,11 +700,20 @@ namespace Ark.oAuth.Oidc
             ["signin_no_access"] = new("user.signin", ArkWatchDomains.SignIn, AuditLevel.Security, Outcome.Denied, OAuth),
             ["signin_busy"] = new("user.signin", ArkWatchDomains.SignIn, AuditLevel.Warning, Outcome.Failure, OAuth),
             ["logout"] = new("session.end", ArkWatchDomains.SignIn, AuditLevel.Notice, Outcome.Success, OAuth),
+            // A sign-out request that could not be verified (bad id_token_hint, or a return address
+            // with no hint and no client_id): nothing ended, the user was offered a Sign out button.
+            ["logout_refused"] = new("session.end", ArkWatchDomains.SignIn, AuditLevel.Security, Outcome.Denied, OAuth),
+            // The session did end; the return address was not registered, so there was no redirect.
+            ["logout_return_refused"] = new("session.end_redirect", ArkWatchDomains.SignIn, AuditLevel.Warning, Outcome.Denied, OAuth),
             ["backchannel_logout"] = new("session.notify", ArkWatchDomains.SignIn, AuditLevel.Info, Outcome.Success, OAuth, Trace: true),
             ["backchannel_logout_failed"] = new("session.notify", ArkWatchDomains.SignIn, AuditLevel.Warning, Outcome.Failure, OAuth),
 
             // --- protocol ---
             ["authorize"] = new("authorization.grant", ArkWatchDomains.Tokens, AuditLevel.Info, Outcome.Success, OAuth, Trace: true),
+            // A request object on /authorize: refused (request_not_supported), or ignored under
+            // ark_oauth_server:Compat:IgnoreRequestObject. Names the client, never the object.
+            ["authorize_request_object_refused"] = new("authorization.request_object", ArkWatchDomains.Tokens, AuditLevel.Warning, Outcome.Denied, OAuth),
+            ["authorize_request_object_ignored"] = new("authorization.request_object", ArkWatchDomains.Tokens, AuditLevel.Warning, Outcome.Success, OAuth),
             ["par"] = new("authorization.push", ArkWatchDomains.Tokens, AuditLevel.Info, Outcome.Success, OAuth, Trace: true),
             ["token"] = new("token.issue", ArkWatchDomains.Tokens, AuditLevel.Info, Outcome.Success, OAuth, Trace: true),
             ["revoke"] = new("token.revoke", ArkWatchDomains.Tokens, AuditLevel.Security, Outcome.Success, OAuth),

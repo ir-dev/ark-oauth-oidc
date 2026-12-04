@@ -38,6 +38,7 @@ Diagnose against the actual behaviour of this package. The fastest general diagn
 |---|---|---|---|---|
 | Next sign-in is silent / no credentials prompt | Only the local cookie was dropped; the provider session survives | Did you sign out of both schemes? | `HttpContext.ArkSignOutEverywhereAsync()`, or `SignOutAsync` on **both** `CookieScheme` and `OidcScheme` | Signing out of the cookie scheme only |
 | `/ark/switch-user` or `/ark/sign-out` returns 405/400 | Not a POST, or cross-site | Method + `Sec-Fetch-Site`/`Origin` | POST from the same origin | GET links to these endpoints |
+| After sign-out the provider says "We couldn't verify that sign-out request" (code `client_id_required`), typically from *Sign out completely* on the no-access page | This client up to 2.4.9 sent no `client_id` at sign-out, and had no ID token to send (none saved, or the app cookie expired). The provider's conformance release refuses a return address with neither | The end-session URL: `post_logout_redirect_uri` without `client_id` or `id_token_hint` | Upgrade this package (it names the client), or set `ctx.ProtocolMessage.ClientId ??= ctx.Options.ClientId` in `OnRedirectToIdentityProviderForSignOut`. The page's Sign out button still ends the provider session | Registering more return addresses: the address is not the problem |
 
 ## Shared browser / wrong account
 

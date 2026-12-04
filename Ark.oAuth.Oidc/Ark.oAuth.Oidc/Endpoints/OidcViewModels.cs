@@ -53,6 +53,8 @@ namespace Ark.oAuth.Oidc.Endpoints
         public string? ClientUri { get; set; }
         public string Subject { get; set; } = default!;
         public string ActionUrl { get; set; } = default!;
+        /// <summary>Set only when the page follows a sign-in in the same request; posted back as <c>ark_fresh</c>.</summary>
+        public string? FreshSignIn { get; set; }
         public List<ConsentScopeModel> Scopes { get; set; } = new();
         public string? Error { get; set; }
     }
@@ -75,6 +77,19 @@ namespace Ark.oAuth.Oidc.Endpoints
         public int SubjectsEnded { get; set; }
         public int ClientsNotified { get; set; }
         public int ClientsFailed { get; set; }
+    }
+
+    /// <summary>
+    /// A sign-out request that was not followed as asked, and never redirected. Either it could
+    /// not be verified, so nothing has ended yet and <see cref="SignOutUrl"/> offers the Sign out
+    /// button while a session is live; or the user is signed out (<see cref="SignedOut"/>) and the
+    /// return address was not registered.
+    /// </summary>
+    public class LogoutErrorPageModel : LoggedOutPageModel
+    {
+        public bool SignedOut { get; set; }
+        /// <summary>Where the Sign out button posts; null when there is nothing left to sign out of.</summary>
+        public string? SignOutUrl { get; set; }
     }
 
     /// <summary>The "sign out?" page, for a logout request that carried no valid id_token_hint.</summary>

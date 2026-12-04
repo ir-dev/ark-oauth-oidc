@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from .stub_idp import StubIdp
+from .stub_idp import UPDATED_AT, StubIdp
 
 
 @pytest.fixture(scope="module")
@@ -27,5 +27,6 @@ def _reset(idp):
         "name": "Alice Example",
         "email": "alice@example.com",
         "email_verified": True,
+        "updated_at": UPDATED_AT,
     }
     yield

@@ -346,6 +346,162 @@ async fn the_end_session_url_carries_the_hint_and_both_redirects() {
     assert_eq!(params["state"], "s1");
 }
 
+const SIGNED_OUT: &str = "http://127.0.0.1:3000/signout-callback-oidc";
+
+async fn logout_url(client: &ArkOAuthClient, hint: Option<String>) -> String {
+    client
+        .end_session_url(EndSessionOptions {
+            id_token_hint: hint,
+            post_logout_redirect_uri: Some(SIGNED_OUT.into()),
+            state: Some("s1".into()),
+            client_id: None,
+        })
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn logout_with_the_id_token_as_hint_returns_straight_to_the_registered_address() {
+    let idp = FakeIdp::start().await;
+    let client = client(&idp);
+    let (tx, params) = authorize(&idp, &client).await;
+    let tokens = client.handle_callback(&params, &tx, None).await.unwrap();
+    let id_token = tokens.id_token.clone().unwrap();
+
+    let url = logout_url(&client, Some(id_token.clone())).await;
+    let sent = ArkOAuthClient::read_callback_params(&url);
+    assert_eq!(sent["id_token_hint"], id_token);
+    assert_eq!(sent["client_id"], CLIENT_ID);
+    let (status, location, _) = idp.visit(&url).await;
+    assert_eq!(status, 302, "a genuine hint needs no confirmation");
+    assert_eq!(
+        location.as_deref(),
+        Some(&*format!("{SIGNED_OUT}?state=s1"))
+    );
+
+    // A session outlives its ID token; an expired hint is still a genuine one.
+    let expired = sign(
+        &idp.active_key(),
+        "JWT",
+        &json!({"iss": idp.issuer, "sub": "alice-sub", "aud": CLIENT_ID,
+                "iat": now() - 7200, "exp": now() - 3600}),
+    );
+    let (status, location, _) = idp.visit(&logout_url(&client, Some(expired)).await).await;
+    assert_eq!(status, 302);
+    assert_eq!(
+        location.as_deref(),
+        Some(&*format!("{SIGNED_OUT}?state=s1"))
+    );
+}
+
+#[tokio::test]
+async fn logout_without_a_hint_carries_the_client_id_and_is_asked_about() {
+    let idp = FakeIdp::start().await;
+    let client = client(&idp);
+    let url = logout_url(&client, None).await;
+    let sent = ArkOAuthClient::read_callback_params(&url);
+    assert_eq!(sent["client_id"], CLIENT_ID);
+    assert!(!sent.contains_key("id_token_hint"));
+    assert_eq!(sent["post_logout_redirect_uri"], SIGNED_OUT);
+
+    let (status, location, body) = idp.visit(&url).await;
+    assert_eq!(status, 200);
+    assert_eq!(location, None, "never a redirect without the user's say");
+    assert!(body.contains("<h1>Sign out?</h1>"), "{body}");
+}
+
+#[tokio::test]
+async fn a_logout_that_cannot_be_verified_is_a_400_page_never_a_redirect() {
+    let idp = FakeIdp::start().await;
+    let client = client(&idp);
+    let (tx, params) = authorize(&idp, &client).await;
+    let id_token = client
+        .handle_callback(&params, &tx, None)
+        .await
+        .unwrap()
+        .id_token
+        .unwrap();
+    let refused = |(status, location, body): (u16, Option<String>, String), code: &str| {
+        assert_eq!(status, 400, "{body}");
+        assert_eq!(location, None);
+        assert!(body.contains(&format!("<code>{code}</code>")), "{body}");
+    };
+
+    // What a key rotation leaves an application holding: a hint signed by a retired key.
+    let retired = sign(
+        &idp.sign_with_unpublished(1, "retired"),
+        "JWT",
+        &json!({"iss": idp.issuer, "sub": "alice-sub", "aud": CLIENT_ID,
+                "iat": now(), "exp": now() + 300}),
+    );
+    refused(
+        idp.visit(&logout_url(&client, Some(retired)).await).await,
+        "invalid_id_token_hint",
+    );
+    // This application's hint, sent in another client's name.
+    let other = client
+        .end_session_url(EndSessionOptions {
+            id_token_hint: Some(id_token.clone()),
+            post_logout_redirect_uri: Some(SIGNED_OUT.into()),
+            state: None,
+            client_id: Some("second-app".into()),
+        })
+        .await
+        .unwrap();
+    refused(idp.visit(&other).await, "id_token_hint_client_mismatch");
+    // A genuine hint, but a return address nobody registered.
+    let unregistered = client
+        .end_session_url(EndSessionOptions {
+            id_token_hint: Some(id_token),
+            post_logout_redirect_uri: Some("http://127.0.0.1:3000/elsewhere".into()),
+            state: None,
+            client_id: None,
+        })
+        .await
+        .unwrap();
+    refused(
+        idp.visit(&unregistered).await,
+        "post_logout_redirect_uri_not_registered",
+    );
+    // A return address with neither a hint nor a client_id (this client always sends client_id).
+    let bare = format!(
+        "{}/oauth2/logout?post_logout_redirect_uri={}",
+        idp.issuer,
+        url::form_urlencoded::byte_serialize(SIGNED_OUT.as_bytes()).collect::<String>()
+    );
+    refused(idp.visit(&bare).await, "client_id_required");
+}
+
+#[tokio::test]
+async fn a_numeric_updated_at_survives_validation_userinfo_and_refresh() {
+    let idp = FakeIdp::start().await;
+    let client = client(&idp);
+    let (tx, params) = authorize(&idp, &client).await;
+    let tokens = client.handle_callback(&params, &tx, None).await.unwrap();
+    let claims = tokens.claims.clone().unwrap();
+    assert!(claims["updated_at"].is_i64(), "{:?}", claims["updated_at"]);
+    assert_eq!(claims["updated_at"], json!(UPDATED_AT));
+
+    let info = client
+        .user_info(tokens.access_token.as_deref().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(info["updated_at"].as_i64(), Some(UPDATED_AT));
+    assert_eq!(info["department"], "finance");
+
+    let refreshed = client
+        .refresh(
+            tokens.refresh_token.as_deref().unwrap(),
+            RefreshOptions {
+                subject: Some("alice-sub".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(refreshed.claims.unwrap()["updated_at"], json!(UPDATED_AT));
+}
+
 #[tokio::test]
 async fn access_tokens_are_verified_for_type_audience_and_claims() {
     let idp = FakeIdp::start().await;

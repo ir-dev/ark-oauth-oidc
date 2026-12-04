@@ -207,6 +207,18 @@ namespace Ark.oAuth
                             ctx.ProtocolMessage.MaxAge = maxAge;
                         return Task.CompletedTask;
                     },
+                    // RP-Initiated Logout 1.0 lets the client name itself, and the Python, Node,
+                    // browser and Rust clients always do. The stock handler sends only the ID token
+                    // it saved, so with none at hand (the no-access page's "Sign out completely", or
+                    // an app cookie that has expired) the provider cannot tell whose registered
+                    // return addresses to check, and answers with an error page instead of asking
+                    // the user to confirm and sending them back.
+                    OnRedirectToIdentityProviderForSignOut = ctx =>
+                    {
+                        if (string.IsNullOrEmpty(ctx.ProtocolMessage.ClientId))
+                            ctx.ProtocolMessage.ClientId = ctx.Options.ClientId;
+                        return Task.CompletedTask;
+                    },
                     OnTicketReceived = async ctx =>
                     {
                         // Last point before the authentication cookie is written. Refusing here
