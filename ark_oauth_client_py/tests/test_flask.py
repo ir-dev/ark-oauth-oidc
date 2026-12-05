@@ -1011,6 +1011,35 @@ def test_the_setup_report_answers_when_the_client_cannot_be_built():
     assert model.post_logout_redirect_uri == "http://localhost/"
 
 
+def test_an_application_helper_named_like_the_librarys_does_not_make_sign_out_local(idp):
+    """Applications written for 2.4.9 and earlier subclass ArkFlask with a helper of their own,
+    ``_post_logout_redirect_uri(self)``, which they use when registering the app. The library never
+    called it. If it starts calling it, the TypeError lands in the "no end_session_endpoint" fallback, and
+    every sign-out silently stops at the local session: the shared-browser trap."""
+    from ark_oauth_client.flask import ArkFlask
+
+    class AppSso(ArkFlask):
+        def _post_logout_redirect_uri(self):  # the application's own, as kaira-kbc has it
+            return "http://localhost/login"
+
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    config = {"authority": idp.issuer, "client_id": "web-app", "require_https_metadata": False}
+    auth = AppSso(app, config, cookie_secure=False, secret=SECRET)
+    same_origin = {"Sec-Fetch-Site": "same-origin"}
+    with app.test_client() as client:
+        sign_in(app, client)
+        logout = client.get("/logout").headers["Location"]
+        sign_in(app, client)
+        everywhere = client.post("/ark/sign-out", data={"returnUrl": "/login"}, headers=same_origin)
+
+    assert "/oauth2/logout" in logout
+    assert _query(logout)["post_logout_redirect_uri"] == "http://localhost/"
+    assert "/oauth2/logout" in everywhere.headers["Location"]
+    assert _query(everywhere.headers["Location"])["post_logout_redirect_uri"] == "http://localhost/login"
+    assert auth._post_logout_redirect_uri() == "http://localhost/login"
+
+
 def test_a_relative_sign_out_address_is_refused_as_the_client_refuses_it(idp):
     _, auth = make_app(idp, post_logout_redirect_uri="/signed-out")
     with pytest.raises(ArkConfigError, match="'post_logout_redirect_uri' must be an absolute URL"):

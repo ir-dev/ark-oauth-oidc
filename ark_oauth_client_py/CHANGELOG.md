@@ -30,8 +30,13 @@ account switch. What an application can see:
 - **`add_ark_oidc_client` honours `post_logout_redirect_uri`**, as a keyword argument and as a key of
   the `ark_oauth_client` section in any spelling (`PostLogoutRedirectUri` too). It used to drop it
   without a word, while `ark_flask`, `ArkFlask` and a prebuilt `client=` honoured the keyword. It is
-  checked as `ArkOAuthClient` checks it (an absolute http or https URL) when the client is built. If
-  you passed one before, it is sent now: make sure it is registered and that the page exists.
+  checked as `ArkOAuthClient` checks it (an absolute http or https URL) when the client is built. A
+  relative one, ignored before, now raises `ArkConfigError`: at start-up for an app that builds the
+  client then (`ArkBearer(auth.client)`), otherwise at the first sign-in. If you passed one before,
+  it is sent now: make sure it is registered and that the page exists.
+- An `ArkFlask` subclass with a helper of its own named `_post_logout_redirect_uri(self)` (the
+  self-registering Flask apps have one) is unaffected. The library never called that name and still
+  does not; its own helper is `_ark_post_logout_redirect_uri`.
 
 New: `ArkAuthConfig.post_logout_redirect_uri` and `ArkSetupProbe.probe(post_logout_redirect_uri=…)`.
 Given neither, the probe still names `{origin}` + `signed_out_callback_path`, the .NET handler's

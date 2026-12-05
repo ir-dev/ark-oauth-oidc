@@ -493,7 +493,7 @@ In the admin console at `/{tenant}/admin`, or from the generated setup page at
 | Field | Value |
 |---|---|
 | Redirect URI | Exactly your `redirectUri`, e.g. `https://app.example.com/signin-oidc` |
-| Post-logout redirect URI | Your `postLogoutRedirectUri` |
+| Post-logout redirect URI | Your `postLogoutRedirectUri`. Without one the address is built from the page the user returns to: register `{origin}/` (what `/logout` sends, from `defaultReturnTo`), plus `{origin}{returnTo}` for each `returnTo` you pass to `logout()` and `{origin}{returnUrl}` for each `returnUrl` posted to the sign-out path (`homePath`, `/`, when none) |
 | Grant types | `authorization_code`, `refresh_token` |
 | Scopes | `openid`, `profile`, `email`, `offline_access` |
 | Auth method | `none` for a public client, `client_secret_basic` for a confidential one |

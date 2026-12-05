@@ -58,11 +58,14 @@ changes.
   and Rust clients' do; the stock handler sent only the ID token it had saved. Where it had none (the
   no-access page's "Sign out completely", or an application cookie that expired while the provider's
   session lived) the provider could not tell whose return addresses to check. From this release of the
-  provider that request gets an error page and a Sign out button, where it used to get the confirmation
-  page; with client_id it gets the confirmation page, then the redirect back. 2.4.9 still signs out
-  there, without being sent back. A host that sets its own OnRedirectToIdentityProviderForSignOut
-  replaces this one: set ctx.ProtocolMessage.ClientId there as well.
-* Against an older provider nothing changes: it accepted client_id and the ID token together.
+  provider that request gets an error page (HTTP 400) with a Sign out button while the provider's session
+  lives, where it used to get the confirmation page; with client_id it gets the confirmation page, then
+  the redirect back. 2.4.9 still signs out there, without being sent back. A host that sets its own
+  OnRedirectToIdentityProviderForSignOut replaces this one: set ctx.ProtocolMessage.ClientId there as
+  well.
+* Against an older provider the same requests now come back to the application too: after the
+  confirmation page, the provider redirects to the registered return address it can now check, where
+  2.4.9 stopped at its signed-out page. Nothing else changes there. Upgrade before or after the provider.
 
 2.4.9 — security fixes. No API is removed or renamed and nothing has to be configured, but some
 requests that used to pass are now refused:

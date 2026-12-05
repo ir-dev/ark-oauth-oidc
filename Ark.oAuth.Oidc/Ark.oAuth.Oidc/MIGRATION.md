@@ -136,8 +136,12 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
 ## Behavioural changes by version (from the .csproj notes)
 
 - **Next release — OpenID Connect conformance fixes. Backward compatible; nothing to configure.**
-  No application changes its configuration or code, and there is no schema change: redeploying the previous version
-  over the same database brings the old behaviour back. Found by a run of the OpenID Foundation's conformance suite.
+  No Ark client package has to be upgraded, nothing new has to be set, and there is no schema change: redeploying the
+  previous version over the same database brings the old behaviour back. An application changes only if it parses
+  `updated_at` as a date, sends a request object, or signs out to a `post_logout_redirect_uri` that is not registered
+  byte for byte. Before upgrading, read **Before you upgrade** at the end of this entry: a key retirement, a host with
+  no `BaseUrl` and an overridden consent view each need a look. Found by a run of the OpenID Foundation's conformance
+  suite.
   - **POST to `/{tenant}/oauth2/authorize`** (OIDC Core §3.1.2.1): an authorization request sent as a form body is
     handled like a GET. It got an empty 400, because `[ValidateAntiForgeryToken]` refused it before it was read. The
     server's own sign-in, consent and deny forms (`ark_action`) are checked for their anti-forgery token by hand
@@ -145,8 +149,12 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
     Such a POST does not carry the `SameSite=Lax` session cookie when it comes from another site, so it gets the
     sign-in page, not single sign-on.
   - **`updated_at` is a JSON number**, seconds since the epoch (OIDC Core §5.1), in the ID token, UserInfo and the MCP
-    `my_profile` tool. It was the stored `yyyy-MM-ddTHH:mm:ss` string; a value that does not read as a date is now
-    left out. Tokens issued before the upgrade carry the string until they expire. No Ark client reads the claim.
+    `my_profile` tool. That includes the ID token from the v1 token endpoint (`/oauth/{tenant}/v1/token`, when the
+    grant has `profile`) and UserInfo called with a v1 access token. It was the stored `yyyy-MM-ddTHH:mm:ss` string;
+    a value that does not read as a date is now left out. Tokens issued before the upgrade carry the string until
+    they expire, and an application session built from one (a .NET cookie principal, a Rust `ArkUser`) keeps it
+    until that session ends, up to `ExpireMins` / `expire_mins` (480 minutes by default): for that long an
+    application sees both types. No Ark client parses the claim; each passes it through.
   - **A `request` parameter (request object) gets `error=request_not_supported`** (OIDC Core §3.1.2.6) at the redirect
     URI, once the client and the redirect URI are validated (before that, the error page). It was ignored and the
     request ran on its plain parameters, while discovery said `request_parameter_supported: false`. The refusal goes
@@ -161,16 +169,24 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
       Signature and issuer are still checked; a key that has been retired is no longer published, so its hints fail.
     - A hint that is sent and does not verify (signature, issuer, retired key, malformed, or `aud` not the
       `client_id` the request names) gets an error page and is never redirected. It used to be treated as no hint.
-      The page has a **Sign out** button (POST, anti-forgery) that ends the IdP session and stays on the server, so
-      an unverifiable hint never leaves a shared browser signed in.
+      While an IdP session is live in that browser, the page has a **Sign out** button (POST, anti-forgery) that
+      ends it and stays on the server, so an unverifiable hint never leaves a shared browser signed in. With no live
+      session (a second sign-out, or one after the IdP session ended) there is no button: the page says there is
+      nothing to sign out of, and the user is not sent back to the application either.
     - An unregistered `post_logout_redirect_uri` still ends the session, then shows "This sign-out return address is
       not registered for {application}. You are signed out." It showed the plain signed-out page. A Flask app set
       up by the Python package's earlier docs registered `/signout-callback-oidc` but sends `{origin}/` (and
       `{origin}{returnUrl}` from `/ark/sign-out`): register those addresses, or set `post_logout_redirect_uri` in
-      the app. The package's `setup_model()` now reports the address it really sends.
-    - A `post_logout_redirect_uri` with neither `id_token_hint` nor `client_id` gets the error page with the Sign out
-      button: there is no client whose list it could be checked against. With `client_id` and no hint nothing
-      changes (confirmation page, then the redirect). With no parameters at all nothing changes either.
+      the app. The package's `setup_model()` now reports the address it really sends. The Node package's `/logout`,
+      given no `postLogoutRedirectUri`, sends `{origin}{returnTo}` (`{origin}/` by default, `defaultReturnTo`), and
+      its sign-out path `{origin}{returnUrl}`: register those too. The Rust (axum) and browser packages send `{origin}/signout-callback-oidc`, as their docs say.
+    - A `post_logout_redirect_uri` with neither `id_token_hint` nor `client_id` gets the error page (Sign out button
+      only while a session is live): there is no client whose list it could be checked against. With `client_id`
+      and no hint nothing changes (confirmation page, then the redirect). With no parameters at all nothing changes
+      either.
+    - **The new sign-out pages answer HTTP 400**, both the "couldn't verify" page and the "return address is not
+      registered" page. The confirmation and signed-out pages still answer 200. A monitor, health probe or
+      end-to-end test that expects 200 from `/oauth2/logout` will notice.
     - Error codes on the pages, also the `reason` of the audit lines `logout_refused` / `logout_return_refused`:
       `invalid_id_token_hint`, `id_token_hint_client_mismatch`, `client_id_required`,
       `post_logout_redirect_uri_not_registered`.
@@ -198,10 +214,28 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
     session lives) it now gets the error page (`client_id_required`) and its Sign out button instead of the
     confirmation page. The end state is the same: signed out at the IdP, not sent back. `Ark.oAuth.Client` from this
     release names itself at sign-out (`OnRedirectToIdentityProviderForSignOut`), so it gets the confirmation page and
-    the redirect back. An application on an older client can do the same in its own event handler:
-    `ctx.ProtocolMessage.ClientId ??= ctx.Options.ClientId`.
+    the redirect back. It does so against older providers too, where 2.4.9 stopped at the signed-out page, so it can
+    be upgraded before or after the server. An application on an older client can do the same in its own event
+    handler: `ctx.ProtocolMessage.ClientId ??= ctx.Options.ClientId`.
   - `ArkTokenService.ValidateIdTokenHintAsync(token, tenant, issuer)` is new (no age limit); the overload with
     `maxAge` is kept for code that calls it.
+
+  **Before you upgrade** (no client version avoids these):
+
+  - **Retire a rotated signing key only after the longest application session has passed**, not only the last
+    token's lifetime: `ExpireMins` / `expire_mins` in the clients, 480 minutes by default. An application keeps the
+    ID token for its whole session and sends it as the hint at sign-out. Once the key that signed it is retired, the
+    hint no longer verifies and that sign-out ends on the "couldn't verify" page instead of returning to the
+    application. The previous version ignored such a hint.
+  - **A host with no `BaseUrl` takes its issuer from each request** (scheme and host). While those stay the same,
+    sign-out behaves as before. If they change (a custom domain added, a forwarded-headers fix that turns `http` into
+    `https`, `BaseUrl` set for the first time), the hints minted before the change no longer verify and get the
+    "couldn't verify" page, where the previous version ignored them and asked for confirmation or sent the user back.
+    Set `ark_oauth_server:BaseUrl` before upgrading, and change the public address only once the application
+    sessions from before the change have ended.
+  - **A host that overrides `Views/Oidc/Consent.cshtml`** keeps the account-switch loop until its form posts the
+    `ark_fresh` field, as the packaged view does:
+    `@if (!string.IsNullOrEmpty(Model.FreshSignIn)) { <input type="hidden" name="ark_fresh" value="@Model.FreshSignIn" /> }`.
 
   **If something broke after upgrading to this release:**
 
@@ -212,12 +246,18 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
   | An application fails to parse `updated_at`, or shows a large number | `updated_at` is epoch seconds | It is a number now (OIDC Core §5.1); fix the application's parsing |
   | An application gets `error=request_not_supported` | Request objects refused | It sends a `request` object; set `ark_oauth_server:Compat:IgnoreRequestObject=true` while it is fixed |
   | Users see "We couldn't verify that sign-out request" | Unverifiable `id_token_hint` (code `invalid_id_token_hint` / `id_token_hint_client_mismatch`) | Hint signature or issuer, a retired key, or `client_id` differs from the hint's `aud`; the Sign out button still ends the session |
+  | `invalid_id_token_hint` for users who signed in before a key rotation | The old key was retired while application sessions still held ID tokens it signed | Keep a rotated key until the longest application session has passed (`ExpireMins` / `expire_mins`, 480 minutes by default). The users are signed out; it stops once those sessions end |
+  | `invalid_id_token_hint` for everyone signed in before the IdP's public address changed | Host with no `BaseUrl`: the issuer follows the request's scheme and host, so hints minted under the old address fail | Set `ark_oauth_server:BaseUrl`. Hints minted since the change verify; the older ones stop arriving once those sessions end |
+  | "We couldn't verify that sign-out request" with no Sign out button ("nothing to sign out of") | No IdP session was live in that browser (already signed out there) | Nothing to end; the user is not returned to the application. Fix the cause the error code names |
   | A user stays signed in at the IdP after sign-out | Sign-out error page done wrong | The error page must end the session on its button (shared-browser trap) |
+  | A monitor or end-to-end test of sign-out now fails on HTTP 400 | The "couldn't verify" and "not registered" pages answer 400 by design | Expect 400 for those cases, or fix the request (send `client_id` and the hint; register the return address) |
   | After sign-out: "return address is not registered" | Unregistered `post_logout_redirect_uri` (code `post_logout_redirect_uri_not_registered`) | Register the exact `post_logout_redirect_uri` on the client, byte for byte |
   | Every sign-out from a Python (Flask) app ends on "return address is not registered" | The app was registered with `{origin}/signout-callback-oidc`, as the package's earlier docs said; it sends `{origin}/` | Register `{origin}/` (and `{origin}{returnUrl}` for each `returnUrl`), or set `post_logout_redirect_uri` and register that |
+  | Sign-out from a Node (Express) app ends on "return address is not registered" | No `postLogoutRedirectUri` configured: `/logout` sends `{origin}{returnTo}` (`{origin}/` by default) | Register that address, or set `postLogoutRedirectUri` and register that |
   | Sign-out from a .NET application shows "We couldn't verify that sign-out request" (code `client_id_required`), typically from *Sign out completely* on `/ark/no-access` or after the app cookie expired | Return address with neither hint nor `client_id` | `Ark.oAuth.Client` up to 2.4.9 never sends `client_id` and had no ID token to send. Upgrade `Ark.oAuth.Client`, or set `ProtocolMessage.ClientId` in `OnRedirectToIdentityProviderForSignOut`. The Sign out button on the page still ends the session |
   | After the upgrade a user with `prompt=login` gets a code without typing a password | Account switch fix (should not happen) | Only a consent/deny answer carrying a valid `ark_fresh` (minted after a sign-in in that request, bound to session and URL, ten minutes) skips the reset. Check the data-protection key ring is the same on every instance; a plain GET can still be stripped of `prompt=login` by the browser, so the application checks `auth_time` |
   | After the upgrade the account switch asks for the password twice | `ark_fresh` did not verify on the consent answer (another instance with a different key ring, or more than ten minutes on the consent page) | Share the data-protection key ring (`ark_oauth_server:DataProtectionKeys`, or PostgreSQL/MySQL); otherwise sign in again |
+  | The account switch still loops at the consent page on an upgraded server | The host overrides `Views/Oidc/Consent.cshtml`, and its form does not post `ark_fresh` | Add the hidden `ark_fresh` field (`Model.FreshSignIn`) to the overridden view, as in the packaged one |
 
 - **2.4.9 — security. Upgrade promptly, and read the first item before you do.**
   - **A confidential client without a secret could be authenticated as.** Every release since 2.0 accepted one

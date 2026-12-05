@@ -14,7 +14,11 @@ sign-in, refresh, UserInfo, sign-out with the ID token and with `client_id` only
   consented yet (a provider fix; no change here).
 - `/logout` and `endSessionUrl()` already send `client_id` and the ID token they hold, so the
   provider's new sign-out error pages are not met in normal use. A return address that is not
-  registered byte for byte now ends on an error page saying so (the user is still signed out).
+  registered byte for byte now ends on an error page saying so (HTTP 400; the user is still signed
+  out). **Check which address yours is:** with no `postLogoutRedirectUri` configured, `/logout` sends
+  `{origin}{returnTo}`, which is `{origin}/` by default (`defaultReturnTo`), and the sign-out path
+  sends `{origin}{returnUrl}` (`homePath` when none). Register those exact addresses on the client,
+  or set `postLogoutRedirectUri` and register that. The README's registration table now says so.
 
 The test stub now answers as the provider does: `updated_at` as a number, and RP-initiated logout
 that redirects only to a registered address, on a verified hint (any age) or after confirmation.

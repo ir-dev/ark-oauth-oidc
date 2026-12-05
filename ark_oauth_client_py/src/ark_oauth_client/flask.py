@@ -588,7 +588,7 @@ class ArkFlask:
         try:
             target = self.client.end_session_url(
                 id_token_hint=tokens.id_token if tokens else None,
-                post_logout_redirect_uri=self._post_logout_redirect_uri(return_to),
+                post_logout_redirect_uri=self._ark_post_logout_redirect_uri(return_to),
             )
         except Exception as error:
             # A tenant with no end_session_endpoint still gets a clean local sign-out.
@@ -814,7 +814,7 @@ class ArkFlask:
             is_authenticated=bool(ark and ark.is_authenticated),
             signed_in_as=user.get("name") or user.get("email"),
             auth_error=request.args.get("auth_error"),
-            post_logout_redirect_uri=self._post_logout_redirect_uri(),
+            post_logout_redirect_uri=self._ark_post_logout_redirect_uri(),
         )
 
     # -- session plumbing ----------------------------------------------
@@ -1056,12 +1056,17 @@ class ArkFlask:
         configured = self.client.config.redirect_uri
         return configured or self._absolute(self.callback_path)
 
-    def _post_logout_redirect_uri(self, return_to: Optional[str] = None) -> str:
+    def _ark_post_logout_redirect_uri(self, return_to: Optional[str] = None) -> str:
         """
         The return address a sign-out sends to the provider, which matches it byte for byte against
         the client's registration: ``post_logout_redirect_uri`` when configured, else ``return_to``
         (or ``default_return_to``) on this application's origin. ``setup_model`` reports it with no
         ``return_to``, which is what ``/logout`` sends.
+
+        Never call this ``_post_logout_redirect_uri``. Applications written for 2.4.9 and earlier
+        subclass ArkFlask with a helper of their own by that name, taking no argument, for their own
+        registration code. A call from here would raise TypeError inside ``_end_session``'s fallback,
+        and every sign-out would silently end only the local session.
 
         Read without building the client, so that the set-up report still answers for an
         application whose configuration the client refuses.

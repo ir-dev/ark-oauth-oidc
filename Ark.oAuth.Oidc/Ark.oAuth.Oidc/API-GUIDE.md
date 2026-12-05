@@ -201,7 +201,7 @@ Built by `Protocol.ArkOidcEndpoints`. All advertised in discovery.
 | UserInfo | `/oauth2/userinfo` |
 | Introspection | `/oauth2/introspect` (RFC 7662) — a client's own tokens; others' only for clients in `Oidc:IntrospectionClients` |
 | Revocation | `/oauth2/revoke` (RFC 7009) |
-| End session | `/oauth2/logout` (RP-initiated; browser-wide). A genuine `id_token_hint` of any age that names a session in this browser signs out at once; with no hint the user is asked to confirm. A hint that does not verify, or a `post_logout_redirect_uri` with neither hint nor `client_id`, gets an error page with a Sign out button. The redirect goes only to a `post_logout_redirect_uri` registered for the client, byte for byte; any other is refused after signing out |
+| End session | `/oauth2/logout` (RP-initiated; browser-wide). A genuine `id_token_hint` of any age that names a session in this browser signs out at once; with no hint the user is asked to confirm. A hint that does not verify, or a `post_logout_redirect_uri` with neither hint nor `client_id`, gets an error page (HTTP 400) with a Sign out button while an IdP session is live. The redirect goes only to a `post_logout_redirect_uri` registered for the client, byte for byte; any other is refused after signing out, also with a 400 page |
 | Device authorization | `/oauth2/device_authorization` (RFC 8628) · verification `/oauth2/device` |
 | Pushed authorization request | `/oauth2/par` (RFC 9126) |
 | Dynamic registration | `/oauth2/register` (RFC 7591/7592; only if enabled) |
