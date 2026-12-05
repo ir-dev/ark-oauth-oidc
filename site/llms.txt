@@ -67,6 +67,7 @@ Caller: the operator's console session, or a `client_credentials` token issued t
 - [Browser client README](https://github.com/ir-dev/ark-oauth-oidc/blob/main/ark_oauth_client_js/README.md): plain JS, React, Next.js, Vue, Angular, a `<script>` tag
 - [Reference client app](https://github.com/ir-dev/ark-oauth-oidc/tree/main/Ark.oAuth.Oidc/Ark.Client.Web)
 - [Getting started](https://github.com/ir-dev/ark-oauth-oidc/blob/main/GETTINGSTARTED.md)
+- [OpenID conformance, 5 Dec 2026](https://ir-dev.github.io/ark-oauth-oidc/conformance/2026-12-05-openid-conformance.html): the OpenID Foundation's suite 5.3.5, run locally against `main`, 84 tests in the Basic, Config, Form Post, RP-Initiated Logout and Back-Channel Logout OP plans, 0 failed. Not a certification; the fixes ship in the first release after 2.4.9 (2.4.9 and earlier fail 8)
 
 ## Optional
 

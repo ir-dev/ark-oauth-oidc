@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenID conformance · 5 Dec 2026 · ARK Identity</title>
+<meta name="description" content="The ARK identity provider under the OpenID Foundation's own conformance suite, 5 December 2026: 84 tests in five OpenID Connect and logout test plans, none failed. What was run, every result, what was fixed, and what official certification still needs.">
+<meta name="theme-color" content="#0b1533">
+<meta name="robots" content="index, follow">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --brand: #2450d8; --brand-strong: #1b3db0; --brand-soft: #e9eefc; --ink: #0b1533; --text: #24304d; --muted: #5d6883;
+    --line: #e1e6f0; --bg: #f5f7fb; --surface: #ffffff;
+    --fail: #b4232c; --warn: #a16207; --review: #2f6f8f; --ok: #12805a; --skip: #5d6883; --gold: #b77b04;
+    --radius: 14px;
+    --shadow: 0 1px 2px rgba(11, 21, 51, .05), 0 8px 28px rgba(11, 21, 51, .07);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --brand: #7fa2ff; --brand-strong: #a3bcff; --brand-soft: #13214a; --ink: #eef3ff; --text: #ccd5ea; --muted: #8e9ab7;
+      --line: #1d2a4b; --bg: #060c1d; --surface: #0d1630;
+      --fail: #ff7a82; --warn: #f2c14e; --review: #6cc4e8; --ok: #4cc38a; --skip: #8e9ab7; --gold: #f5c451;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 28px rgba(0, 0, 0, .35);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --brand: #7fa2ff; --brand-strong: #a3bcff; --brand-soft: #13214a; --ink: #eef3ff; --text: #ccd5ea; --muted: #8e9ab7;
+    --line: #1d2a4b; --bg: #060c1d; --surface: #0d1630;
+    --fail: #ff7a82; --warn: #f2c14e; --review: #6cc4e8; --ok: #4cc38a; --skip: #8e9ab7; --gold: #f5c451;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 28px rgba(0, 0, 0, .35);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: var(--brand); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  code { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: .86em; background: var(--brand-soft); color: var(--ink); padding: .1em .38em; border-radius: 6px; overflow-wrap: anywhere; }
+  h1, h2, h3 { color: var(--ink); line-height: 1.2; margin: 0; }
+  h1, h2 { font-family: "Plus Jakarta Sans", Inter, system-ui, sans-serif; letter-spacing: -.02em; }
+  h1 { font-size: clamp(1.9rem, 4.6vw, 2.9rem); font-weight: 800; color: #fff; }
+  h2 { font-size: clamp(1.4rem, 3vw, 1.9rem); font-weight: 800; }
+  h3 { font-size: 1.02rem; font-weight: 600; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+  @media (min-width: 720px) { .wrap { padding: 0 32px; } }
+
+  .nav { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+  .nav .wrap { display: flex; align-items: center; gap: 16px; height: 58px; }
+  .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 700; font-family: "Plus Jakarta Sans", Inter, sans-serif; }
+  .brand:hover { text-decoration: none; }
+  .brand img { width: 30px; height: 30px; border-radius: 8px; }
+  .nav-links { margin-left: auto; display: flex; align-items: center; gap: 18px; font-size: .9rem; }
+  .nav-links a { color: var(--muted); font-weight: 500; }
+  .nav-links a:hover { color: var(--ink); text-decoration: none; }
+  .hide-sm { display: none; }
+  @media (min-width: 760px) { .hide-sm { display: inline; } }
+  .theme-btn { border: 1px solid var(--line); background: var(--surface); color: var(--muted); width: 34px; height: 34px; border-radius: 9px; cursor: pointer; display: grid; place-items: center; }
+  .theme-btn:hover { color: var(--ink); }
+
+  .hero { background: radial-gradient(800px 420px at 90% -20%, rgba(36, 80, 216, .55), transparent 62%), radial-gradient(600px 360px at -10% 120%, rgba(18, 128, 90, .35), transparent 62%), #050b1d; color: #c3cde6; }
+  .hero .wrap { padding-top: 48px; padding-bottom: 52px; }
+  .kicker { font-size: .78rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #8fb0ff; margin-bottom: 12px; }
+  .hero .lead { font-size: 1.05rem; max-width: 780px; margin: 16px 0 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 22px; font-size: .88rem; color: #aab6d3; }
+  .meta b { color: #fff; font-weight: 600; }
+  .hero code { background: rgba(255, 255, 255, .12); color: #fff; }
+
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 28px; }
+  @media (min-width: 760px) { .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+  .tile { border-radius: 12px; padding: 14px 16px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .12); }
+  .tile .n { font: 800 1.9rem/1 "Plus Jakarta Sans", Inter, sans-serif; color: #fff; }
+  .tile .l { font-size: .8rem; color: #aab6d3; margin-top: 6px; }
+  .tile.zero { border-color: rgba(76, 195, 138, .6); background: rgba(76, 195, 138, .12); }
+  .tile.zero .n { color: #7fe0b0; }
+
+  main section { padding: 44px 0 8px; scroll-margin-top: 60px; }
+  .section-head p { color: var(--muted); margin: 10px 0 0; max-width: 780px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .callout { padding: 18px 20px; border-left: 4px solid var(--brand); margin-top: 18px; }
+  .callout.ok { border-left-color: var(--ok); }
+  .callout.gold { border-left-color: var(--gold); }
+  .callout h3 { margin-bottom: 8px; }
+  .callout ol, .callout ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+  .callout p { margin: 0 0 8px; }
+
+  .grid2 { display: grid; gap: 14px; margin-top: 20px; }
+  @media (min-width: 820px) { .grid2 { grid-template-columns: 1fr 1fr; } }
+  .grid2 .card { padding: 18px 20px; }
+  .grid2 ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: .93rem; }
+
+  .tablewrap { overflow-x: auto; margin-top: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; min-width: 640px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: .76rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.id { font-family: "JetBrains Mono", monospace; font-size: .8rem; color: var(--muted); white-space: nowrap; }
+  tr.total td { font-weight: 700; color: var(--ink); }
+
+  .res { display: inline-block; font-size: .72rem; font-weight: 700; letter-spacing: .03em; padding: 2px 9px; border-radius: 999px; white-space: nowrap; border: 1px solid currentColor; }
+  .res.pass { color: var(--ok); } .res.warn { color: var(--warn); } .res.review { color: var(--review); }
+  .res.skip { color: var(--skip); } .res.fail { color: var(--fail); }
+  .arrow { color: var(--muted); margin: 0 4px; }
+
+  details.all { margin-top: 18px; }
+  details.all > summary { cursor: pointer; font-weight: 600; color: var(--brand); padding: 12px 16px; list-style: none; }
+  details.all > summary::-webkit-details-marker { display: none; }
+  details.all > summary::before { content: "▸"; display: inline-block; margin-right: 8px; transition: transform .15s; }
+  details.all[open] > summary::before { transform: rotate(90deg); }
+  details.all .inner { padding: 0 16px 16px; }
+  details.all h3 { margin-top: 22px; }
+  details.all h3 .count { font-weight: 500; color: var(--muted); font-size: .85rem; margin-left: 6px; }
+  table.tests { min-width: 520px; font-size: .88rem; }
+  table.tests td { padding: 7px 12px; }
+  table.tests td.var { color: var(--muted); font-size: .84rem; white-space: nowrap; }
+
+  .sponsor { margin-top: 20px; padding: 26px 24px; border-top: 4px solid var(--gold); display: grid; gap: 22px; }
+  @media (min-width: 860px) { .sponsor { grid-template-columns: 1.1fr .9fr; padding: 30px 32px; } }
+  .sponsor h3 { font-size: 1.15rem; margin-bottom: 8px; }
+  .sponsor p { margin: 0 0 10px; }
+  .sponsor ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 6px; font-size: .95rem; }
+  .costs { margin: 8px 0 0; display: grid; gap: 10px; }
+  .cost { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+  .cost b { color: var(--ink); }
+  .cost .price { font: 800 1.25rem/1.2 "Plus Jakarta Sans", Inter, sans-serif; color: var(--ink); }
+  .cost .price small { font: 500 .82rem Inter, sans-serif; color: var(--muted); }
+  .cost .sub { font-size: .86rem; color: var(--muted); margin-top: 4px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 10px; font-weight: 600; font-size: .94rem; border: 1px solid transparent; white-space: nowrap; }
+  .btn:hover { text-decoration: none; }
+  .btn-gold { background: var(--gold); color: #1b1300; }
+  .btn-gold:hover { filter: brightness(1.08); }
+  .btn-line { border-color: var(--line); color: var(--ink); background: var(--surface); }
+  .btn-line:hover { border-color: var(--brand); }
+  .fine, .sponsor .fine { font-size: .84rem; color: var(--muted); margin: 12px 0 0; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  footer { margin-top: 56px; border-top: 1px solid var(--line); padding: 26px 0 40px; color: var(--muted); font-size: .88rem; }
+</style>
+<script>
+  (function () {
+    try { var t = localStorage.getItem('ark-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  })();
+</script>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="../index.html#openid" aria-label="ARK Identity Server, back to the home page">
+      <img src="../assets/img/ark-shield-64.png" alt="" width="30" height="30">
+      ARK Identity
+    </a>
+    <nav class="nav-links" aria-label="Report sections">
+      <a class="hide-sm" href="#plans">Results</a>
+      <a class="hide-sm" href="#fixed">What was fixed</a>
+      <a class="hide-sm" href="#tests">Every test</a>
+      <a class="hide-sm" href="#sponsor">Sponsor</a>
+      <a href="../index.html#reviews">All reports</a>
+      <button class="theme-btn" id="themeBtn" type="button" aria-label="Toggle colour theme">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="wrap">
+    <div class="kicker">OpenID conformance</div>
+    <h1>OpenID conformance — 5 December 2026</h1>
+    <p class="lead">The OpenID Foundation certifies OpenID Connect providers with its own open-source test suite. We ran that
+      suite, unchanged, against the ARK identity provider built from the <code>main</code> branch: five test plans, 84 tests,
+      and none failed. This is a self-run test, not a certification. Official certification is the next step, and you can
+      <a href="#sponsor" style="color:#fff;text-decoration:underline">help make it happen</a>.</p>
+    <div class="meta">
+      <span>Date <b><time datetime="2026-12-05">5 Dec 2026</time></b></span>
+      <span>Code <b><code>main</code> at <code>633da62</code></b></span>
+      <span>Ships in <b>the first release after v2.4.9</b></span>
+      <span>Suite <b>OpenID conformance suite 5.3.5</b></span>
+    </div>
+    <div class="tiles" role="list" aria-label="Summary">
+      <div class="tile" role="listitem"><div class="n">84</div><div class="l">Tests run</div></div>
+      <div class="tile" role="listitem"><div class="n">45</div><div class="l">Passed</div></div>
+      <div class="tile" role="listitem"><div class="n">21</div><div class="l">Passed with a warning</div></div>
+      <div class="tile" role="listitem"><div class="n">16</div><div class="l">For a person to review</div></div>
+      <div class="tile" role="listitem"><div class="n">2</div><div class="l">Skipped by the suite</div></div>
+      <div class="tile zero" role="listitem"><div class="n">0</div><div class="l">Failed</div></div>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+
+  <!-- ===== What it means ===== -->
+  <section id="meaning">
+    <div class="section-head">
+      <h2>What the result means</h2>
+      <p>To be certified, every test in a profile must end as passed, warning, review or skipped. Every test here does.</p>
+    </div>
+    <div class="card callout ok">
+      <h3>What it shows</h3>
+      <ul>
+        <li><b>The five profiles ARK would certify all meet the bar:</b> Basic OP, Config OP, Form Post OP, RP-Initiated
+          Logout OP and Back-Channel Logout OP. They cover sign-in with the authorization code flow, discovery, UserInfo,
+          <code>prompt</code> and <code>max_age</code>, form-post responses, and sign-out started by an application or
+          sent to every application.</li>
+        <li><b>The suite drove a real browser through ARK's real pages:</b> it signed in, gave consent and signed out, and
+          checked every token and response it received.</li>
+        <li><b>The run was checked before being published.</b> The suite signs each test's log, and all 84 signatures
+          verify. Each skip and review page was also read (see <a href="#method">how it was checked</a>).</li>
+      </ul>
+    </div>
+    <div class="card callout gold">
+      <h3>What it is not</h3>
+      <ul>
+        <li><b>Not an OpenID Certification.</b> ARK is not OpenID Certified and does not use the OpenID Certified mark.
+          Certification means running the same tests on the OpenID Foundation's hosted service against a public deployment,
+          then submitting the results with a signed declaration and the fee. The OpenID Foundation has not reviewed this report.</li>
+        <li><b>Not true of v2.4.9 and earlier.</b> The first run, on 4 December, found 8 failing tests. The fixes are on
+          <code>main</code> and ship in the first release after v2.4.9 (see <a href="#fixed">what was fixed</a>).</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===== By plan ===== -->
+  <section id="plans">
+    <div class="section-head">
+      <h2>Results by test plan</h2>
+      <p>The OpenID Foundation's test plans for providers, run with clients registered in advance and
+        <code>response_type=code</code>, the only response type OAuth 2.1 keeps.</p>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Test plan (profile)</th><th class="num">Tests</th><th class="num">Passed</th><th class="num">Warning</th><th class="num">Review</th><th class="num">Skipped</th><th class="num">Failed</th></tr></thead>
+        <tbody>
+          <tr><td>Basic OP</td><td class="num">35</td><td class="num">20</td><td class="num">10</td><td class="num">4</td><td class="num">1</td><td class="num">0</td></tr>
+          <tr><td>Config OP</td><td class="num">1</td><td class="num">0</td><td class="num">1</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+          <tr><td>Form Post OP</td><td class="num">35</td><td class="num">20</td><td class="num">10</td><td class="num">4</td><td class="num">1</td><td class="num">0</td></tr>
+          <tr><td>RP-Initiated Logout OP</td><td class="num">11</td><td class="num">3</td><td class="num">0</td><td class="num">8</td><td class="num">0</td><td class="num">0</td></tr>
+          <tr><td>Back-Channel Logout OP</td><td class="num">2</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+          <tr class="total"><td>All</td><td class="num">84</td><td class="num">45</td><td class="num">21</td><td class="num">16</td><td class="num">2</td><td class="num">0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h3>Review</h3>
+        <p style="margin:8px 0 0;font-size:.93rem">Some behaviour can only be judged by eye: the suite expects the provider
+          <em>not</em> to send the browser back, and stores the page it showed instead. The certification team looks at these
+          on submission. All 16 are listed <a href="#review">below</a>, with what ARK showed.</p>
+      </div>
+      <div class="card">
+        <h3>Skipped</h3>
+        <p style="margin:8px 0 0;font-size:.93rem">One test, run once per sign-in plan, sends a request object. ARK does not
+          support them and says so (<code>request_not_supported</code>). The suite's own verdict: this "indicates that it does
+          not support request objects (which is permitted behaviour)".</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== What was fixed ===== -->
+  <section id="fixed">
+    <div class="section-head">
+      <h2>What the first run found, and what changed</h2>
+      <p>The first run, on 4 December 2026 at <code>c84d79b</code>, had 8 failed tests and five sign-out pages a reviewer
+        would probably have refused. All of them were fixed in one backward-compatible change, and the suite was run again on
+        the fixed code. Exactly these results changed; every test that passed before still passes.</p>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th style="width:6%">Id</th><th style="width:30%">Test (Basic and Form Post)</th><th style="width:20%">4 Dec <span class="arrow">→</span> 5 Dec</th><th>The change</th></tr></thead>
+        <tbody>
+          <tr><td class="id">F1</td><td><code>oidcc-ensure-post-request-succeeds</code></td><td><span class="res fail">Failed</span><span class="arrow">→</span><span class="res pass">Passed</span></td><td>The authorization endpoint accepts a POST, as OpenID Connect requires. Before, it answered with an empty 400.</td></tr>
+          <tr><td class="id">F2</td><td><code>oidcc-scope-profile</code>, <code>oidcc-scope-all</code></td><td><span class="res fail">Failed</span><span class="arrow">→</span><span class="res warn">Warning</span></td><td><code>updated_at</code> is a number of seconds, as the specification says, not a date string. The warning that remains is W2 below.</td></tr>
+          <tr><td class="id">F3</td><td><code>oidcc-unsigned-request-object-supported-correctly-or-rejected-as-unsupported</code></td><td><span class="res fail">Failed</span><span class="arrow">→</span><span class="res skip">Skipped</span></td><td>A request object is refused with <code>request_not_supported</code> instead of being silently ignored.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th style="width:6%">Id</th><th style="width:30%">Sign-out test (review)</th><th style="width:20%">Before</th><th>Now</th></tr></thead>
+        <tbody>
+          <tr><td class="id">L1</td><td><code>oidcc-rp-initiated-logout-bad-id-token-hint</code>, <code>-modified-id-token-hint</code></td><td>A hint that failed to verify was treated as no hint</td><td>An error page (<code>invalid_id_token_hint</code>), no redirect, and a Sign out button while the session is live</td></tr>
+          <tr><td class="id">L2</td><td><code>oidcc-rp-initiated-logout-bad-post-logout-redirect-uri</code>, <code>-query-added-to-post-logout-redirect-uri</code></td><td>The plain signed-out page</td><td>Signed out, with an error naming the problem (<code>post_logout_redirect_uri_not_registered</code>), no redirect</td></tr>
+          <tr><td class="id">L3</td><td><code>oidcc-rp-initiated-logout-no-id-token-hint</code></td><td>The sign-out confirmation page</td><td>An error page: the application did not say who it is (<code>client_id_required</code>), with a Sign out button</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="color:var(--muted);font-size:.93rem;margin-top:14px">No client library has to be upgraded for these fixes.
+      Two things are now refused that used to slip through: a sign-out return address that is not registered exactly, and a
+      request object. The release notes for the first release after v2.4.9 list what to check before upgrading.</p>
+  </section>
+
+  <!-- ===== Review pages ===== -->
+  <section id="review">
+    <div class="section-head">
+      <h2>The 16 pages a person reviews</h2>
+      <p>What each test expects, and what ARK showed. The verdicts are ours, made the way the certification team would; theirs
+        is the one that counts.</p>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th style="width:30%">Test (count)</th><th style="width:24%">The suite expects</th><th style="width:30%">ARK showed</th><th>Verdict</th></tr></thead>
+        <tbody>
+          <tr><td><code>oidcc-ensure-registered-redirect-uri</code> (2)</td><td>An error page for an unregistered redirect URI, no redirect</td><td>"We couldn't complete that request: redirect_uri does not match a registered value for this client", <code>invalid_request</code></td><td><span class="res pass">Right</span></td></tr>
+          <tr><td><code>oidcc-ensure-request-object-with-redirect-uri</code> (2)</td><td>Use the request object's redirect URI, or show an invalid redirect URI page</td><td>The same error page: the redirect URI is checked first</td><td><span class="res pass">Right</span></td></tr>
+          <tr><td><code>oidcc-prompt-login</code>, <code>oidcc-max-age-1</code> (4)</td><td>The user is asked to sign in again</td><td>The sign-in page. After signing in, the new ID token's <code>auth_time</code> is later, which the suite checked</td><td><span class="res pass">Right</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout-no-params</code>, <code>-only-state</code>, <code>-no-post-logout-redirect-uri</code> (3)</td><td>The user is signed out and sees a signed-out page</td><td>"You're signed out"</td><td><span class="res pass">Right</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout-bad-id-token-hint</code>, <code>-modified-id-token-hint</code> (2)</td><td>An error page: the <code>id_token_hint</code> is not valid</td><td>"We couldn't verify that sign-out request", still signed in, a Sign out button</td><td><span class="res pass">Right</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout-bad-post-logout-redirect-uri</code>, <code>-query-added-…</code> (2)</td><td>An error page: the return address is not registered</td><td>Signed out, "This sign-out return address is not registered", no redirect</td><td><span class="res pass">Likely accepted</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout-no-id-token-hint</code> (1)</td><td>An error page: a return address with no <code>id_token_hint</code></td><td>"The application that sent you here did not say who it is", a Sign out button</td><td><span class="res pass">Right</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="color:var(--muted);font-size:.93rem;margin-top:14px">"Likely accepted": the user is signed out before the error is
+      shown, because the sign-out request itself was genuine; only the return address was wrong. The page names the error
+      and does not redirect, which is what the test is about.</p>
+  </section>
+
+  <!-- ===== Warnings ===== -->
+  <section id="warnings">
+    <div class="section-head">
+      <h2>Warnings</h2>
+      <p>A warning does not stop certification. It marks behaviour the specifications allow but the suite flags. The 21
+        warnings come from seven causes.</p>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th style="width:6%">Id</th><th style="width:30%">Test</th><th style="width:30%">What the suite saw</th><th>Why</th></tr></thead>
+        <tbody>
+          <tr><td class="id">W1</td><td><code>oidcc-scope-email</code>, <code>oidcc-alternate-happy-flow</code></td><td>The email address is in the ID token although only <code>scope=email</code> was asked for</td><td>ARK puts scope claims in the ID token as well as in UserInfo.</td></tr>
+          <tr><td class="id">W2</td><td><code>oidcc-scope-address</code>, <code>-phone</code>, <code>-profile</code>, <code>-all</code></td><td>UserInfo lacks some claims of the scope</td><td>ARK accounts have no address or phone fields, nor the rarer profile claims such as <code>middle_name</code>, although discovery lists those scopes.</td></tr>
+          <tr><td class="id">W3</td><td><code>oidcc-userinfo-post-body</code></td><td>An access token in the POST body is not accepted</td><td>UserInfo reads the <code>Authorization</code> header only. Body tokens are optional (RFC 6750 §2.2).</td></tr>
+          <tr><td class="id">W4</td><td><code>oidcc-codereuse-30seconds</code></td><td>After an authorization code was used twice, the first access token still worked</td><td>Reuse revokes the refresh tokens; an access token already issued stays valid until it expires.</td></tr>
+          <tr><td class="id">W5</td><td><code>oidcc-ensure-request-with-acr-values-succeeds</code></td><td>No <code>acr</code> claim although <code>acr_values</code> was sent</td><td>ARK does not issue <code>acr</code>.</td></tr>
+          <tr><td class="id">W6</td><td><code>oidcc-claims-essential</code></td><td><code>name</code> missing when asked for through the <code>claims</code> parameter</td><td>The <code>claims</code> parameter is not supported, and discovery says so.</td></tr>
+          <tr><td class="id">W7</td><td><code>oidcc-discovery-endpoint-verification</code> (Config)</td><td>An unknown property in discovery</td><td><code>ark_access_token_audience</code>, ARK's own extension.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===== Method ===== -->
+  <section id="method">
+    <div class="section-head">
+      <h2>How it was run, and how it was checked</h2>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h3>How it was run</h3>
+        <ul>
+          <li>The OpenID Foundation's conformance suite 5.3.5 (<code>f3711e8</code>), its published container images, pulled the same day.</li>
+          <li>ARK built from <code>main</code> at <code>633da62</code> with nothing uncommitted, running in <code>mcr.microsoft.com/dotnet/aspnet:10.0</code> (.NET 10.0.15) on SQLite, with a fresh database.</li>
+          <li>Both in Docker on one machine (macOS, Apple silicon), joined by TLS with a test certificate authority.</li>
+          <li>Clients registered in advance through ARK's provisioning API, each test user given access to them.</li>
+          <li>The suite's own runner for each plan. Only its configuration is ours: the clients, and where to click on ARK's pages.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>How it was checked</h3>
+        <ul>
+          <li><b>Signed logs:</b> the suite signs each test's log. All 84 verify against the suite's key.</li>
+          <li><b>Repeatable:</b> the result is identical, test for test and message for message, to the run on the fixed code the day before.</li>
+          <li><b>Skips:</b> both skips carry the suite's own statement that the behaviour is permitted.</li>
+          <li><b>Review screenshots hide nothing:</b> after each "sign in again" page, the second sign-in was completed and the suite checked its <code>auth_time</code>.</li>
+          <li><b>A healthy server:</b> the provider logged no error during the run.</li>
+        </ul>
+      </div>
+    </div>
+    <p style="color:var(--muted);font-size:.93rem;margin-top:14px">The signed logs are not published here, because they contain
+      the run's (since destroyed) test client secrets. The logs of an official certification are published by the OpenID
+      Foundation.</p>
+  </section>
+
+  <!-- ===== Every test ===== -->
+  <section id="tests">
+    <div class="section-head">
+      <h2>Every test</h2>
+      <p>All 84, as the suite reported them. The test names are the suite's own.</p>
+    </div>
+    <details class="card all">
+      <summary>Show all 84 tests</summary>
+      <div class="inner">
+      <h3>Basic OP <span class="count">35 tests</span></h3>
+      <div class="tablewrap"><table class="tests">
+        <thead><tr><th>Test</th><th>Variant</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td><code>oidcc-alternate-happy-flow</code></td><td class="var">client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-claims-essential</code></td><td class="var">client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-claims-locales</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-codereuse-30seconds</code></td><td class="var">client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-codereuse</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-display-page</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-display-popup</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-ensure-post-request-succeeds</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-ensure-registered-redirect-uri</code></td><td class="var">client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-ensure-request-object-with-redirect-uri</code></td><td class="var">client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-ensure-request-with-acr-values-succeeds</code></td><td class="var">client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-ensure-request-with-unknown-parameter-succeeds</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-ensure-request-with-valid-pkce-succeeds</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-ensure-request-without-nonce-succeeds-for-code-flow</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-id-token-hint</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-login-hint</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-max-age-1</code></td><td class="var">client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-max-age-10000</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-prompt-login</code></td><td class="var">client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-prompt-none-logged-in</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-prompt-none-not-logged-in</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-refresh-token</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-response-type-missing</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-scope-address</code></td><td class="var">client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-scope-all</code></td><td class="var">client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-scope-email</code></td><td class="var">client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-scope-phone</code></td><td class="var">client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-scope-profile</code></td><td class="var">client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-server</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-server-client-secret-post</code></td><td class="var">client_secret_post</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-ui-locales</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-unsigned-request-object-supported-correctly-or-rejected-as-unsupported</code></td><td class="var">client_secret_basic</td><td><span class="res skip">Skipped</span></td></tr>
+          <tr><td><code>oidcc-userinfo-get</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-userinfo-post-body</code></td><td class="var">client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-userinfo-post-header</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+        </tbody>
+      </table></div>
+      <h3>Config OP <span class="count">1 tests</span></h3>
+      <div class="tablewrap"><table class="tests">
+        <thead><tr><th>Test</th><th>Variant</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td><code>oidcc-discovery-endpoint-verification</code></td><td class="var">default</td><td><span class="res warn">Warning</span></td></tr>
+        </tbody>
+      </table></div>
+      <h3>Form Post OP (basic) <span class="count">35 tests</span></h3>
+      <div class="tablewrap"><table class="tests">
+        <thead><tr><th>Test</th><th>Variant</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td><code>oidcc-alternate-happy-flow</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-claims-essential</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-claims-locales</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-codereuse-30seconds</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-codereuse</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-display-page</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-display-popup</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-ensure-post-request-succeeds</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-ensure-registered-redirect-uri</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-ensure-request-object-with-redirect-uri</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-ensure-request-with-acr-values-succeeds</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-ensure-request-with-unknown-parameter-succeeds</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-ensure-request-with-valid-pkce-succeeds</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-ensure-request-without-nonce-succeeds-for-code-flow</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-id-token-hint</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-login-hint</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-max-age-1</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-max-age-10000</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-prompt-login</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-prompt-none-logged-in</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-prompt-none-not-logged-in</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-refresh-token</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-response-type-missing</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-scope-address</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-scope-all</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-scope-email</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-scope-phone</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-scope-profile</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-server-client-secret-post</code></td><td class="var">form_post, client_secret_post</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-server</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-ui-locales</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-unsigned-request-object-supported-correctly-or-rejected-as-unsupported</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res skip">Skipped</span></td></tr>
+          <tr><td><code>oidcc-userinfo-get</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-userinfo-post-body</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res warn">Warning</span></td></tr>
+          <tr><td><code>oidcc-userinfo-post-header</code></td><td class="var">form_post, client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+        </tbody>
+      </table></div>
+      <h3>RP-Initiated Logout OP <span class="count">11 tests</span></h3>
+      <div class="tablewrap"><table class="tests">
+        <thead><tr><th>Test</th><th>Variant</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td><code>oidcc-rp-initiated-logout-bad-id-token-hint</code></td><td class="var">client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout-bad-post-logout-redirect-uri</code></td><td class="var">client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout-discovery-endpoint-verification</code></td><td class="var">default</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout-modified-id-token-hint</code></td><td class="var">client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout-no-id-token-hint</code></td><td class="var">client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout-no-params</code></td><td class="var">client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout-no-post-logout-redirect-uri</code></td><td class="var">client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout-no-state</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout-only-state</code></td><td class="var">client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout-query-added-to-post-logout-redirect-uri</code></td><td class="var">client_secret_basic</td><td><span class="res review">Review</span></td></tr>
+          <tr><td><code>oidcc-rp-initiated-logout</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+        </tbody>
+      </table></div>
+      <h3>Back-Channel Logout OP <span class="count">2 tests</span></h3>
+      <div class="tablewrap"><table class="tests">
+        <thead><tr><th>Test</th><th>Variant</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td><code>oidcc-backchannel-logout-discovery-endpoint-verification</code></td><td class="var">default</td><td><span class="res pass">Passed</span></td></tr>
+          <tr><td><code>oidcc-backchannel-rp-initiated-logout</code></td><td class="var">client_secret_basic</td><td><span class="res pass">Passed</span></td></tr>
+        </tbody>
+      </table></div>
+      </div>
+    </details>
+  </section>
+
+  <!-- ===== Not tested ===== -->
+  <section id="not-tested">
+    <div class="section-head">
+      <h2>Not tested</h2>
+      <p>Profiles ARK does not offer, so it would not apply for them.</p>
+    </div>
+    <div class="card callout">
+      <ul>
+        <li><b>Implicit and Hybrid:</b> removed in OAuth 2.1; ARK accepts only <code>response_type=code</code>. Basic alone is a valid certification.</li>
+        <li><b>Dynamic:</b> dynamic client registration exists but is off by default, and a client registered that way has no users mapped to it.</li>
+        <li><b>Front-Channel Logout and Session Management:</b> not implemented. ARK uses back-channel logout.</li>
+        <li><b>FAPI:</b> needs sender-constrained tokens and other signing algorithms.</li>
+        <li><b>The client libraries</b> (.NET, Python, Node, browser): relying-party certification is a separate set of tests.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===== Sponsor ===== -->
+  <section id="sponsor">
+    <div class="section-head">
+      <h2>Help make it official</h2>
+      <p>Running the suite ourselves shows where ARK stands. Only the OpenID Foundation can certify it, and certification
+        has a fee. ARK is free, MIT-licensed open source with no budget for it, so we are asking for a sponsor.</p>
+    </div>
+    <div class="card sponsor">
+      <div>
+        <h3>What sponsorship pays for</h3>
+        <p>The OpenID Foundation's certification fee, or the membership that lowers it and opens the logout profiles. The
+          result is public: ARK listed among certified OpenID providers, with the test logs published by the Foundation, for
+          every team that uses it.</p>
+        <h3 style="margin-top:18px">What is left to do</h3>
+        <ol>
+          <li>Release the fixes (the first release after v2.4.9).</li>
+          <li>Deploy that release at a public address.</li>
+          <li>Run the five test plans on the OpenID Foundation's hosted suite.</li>
+          <li>Submit the results with a signed declaration and the fee.</li>
+        </ol>
+        <div class="actions">
+          <a class="btn btn-gold" href="https://github.com/ir-dev/ark-oauth-oidc/issues/new?title=Sponsor%20the%20OpenID%20certification&amp;body=I%20would%20like%20to%20help%20fund%20the%20official%20OpenID%20Foundation%20certification%20of%20ARK%20Identity.%0A%0A-%20Organisation%20%28optional%29%3A%0A-%20What%20we%20can%20offer%20%28the%20certification%20fee%2C%20OpenID%20Foundation%20membership%2C%20or%20something%20else%29%3A%0A%0APlease%20do%20not%20post%20payment%20or%20contact%20details%20here%3B%20the%20maintainer%20will%20reply%20and%20move%20anything%20private%20to%20a%20private%20channel." target="_blank" rel="noopener">Offer to sponsor <span aria-hidden="true">↗</span><span class="visually-hidden">(opens a GitHub issue in a new tab)</span></a>
+          <a class="btn btn-line" href="https://openid.net/certification/" target="_blank" rel="noopener">How OpenID Certification works <span aria-hidden="true">↗</span><span class="visually-hidden">(opens in a new tab)</span></a>
+        </div>
+        <p class="fine">The button opens a public GitHub issue. Never post payment or contact details in it; the maintainer
+          will reply and take anything private elsewhere.</p>
+      </div>
+      <div>
+        <h3>What it costs</h3>
+        <div class="costs">
+          <div class="cost">
+            <b>OpenID Connect provider</b> <span style="color:var(--muted);font-size:.86rem">(Basic, Config, Form Post)</span>
+            <div class="price">$700 <small>for OpenID Foundation members</small></div>
+            <div class="price">$3,500 <small>for non-members</small></div>
+            <div class="sub">Per deployment. One fee covers every OpenID Connect profile certified in the same calendar year.</div>
+          </div>
+          <div class="cost">
+            <b>Logout profiles</b> <span style="color:var(--muted);font-size:.86rem">(RP-Initiated, Back-Channel)</span>
+            <div class="price">Free <small>while in pilot, members only</small></div>
+            <div class="sub">So certifying all five profiles needs membership, which is a separate annual fee.</div>
+          </div>
+        </div>
+        <p class="fine">As listed by the OpenID Foundation on 4 December 2026; see its
+          <a href="https://openid.net/certification/fees/" target="_blank" rel="noopener">current fees</a>. Certifications do not expire.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p>Run on <time datetime="2026-12-05">5 December 2026</time> against <code>main</code> at <code>633da62</code>. OpenID,
+      OpenID Connect and OpenID Certified are trademarks of the OpenID Foundation, which has not reviewed or endorsed this report.</p>
+    <p><a href="../index.html#reviews">← Back to all reports</a></p>
+  </footer>
+</main>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var save = function (v) { try { localStorage.setItem('ark-theme', v); } catch (e) {} };
+    document.getElementById('themeBtn').addEventListener('click', function () {
+      var dark = root.dataset.theme
+        ? root.dataset.theme === 'dark'
+        : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      root.dataset.theme = dark ? 'light' : 'dark';
+      save(root.dataset.theme);
+    });
+  })();
+</script>
+</body>
+</html>

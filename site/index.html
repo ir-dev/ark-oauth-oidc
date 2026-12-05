@@ -447,6 +447,43 @@
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn-report { color: #06102a; } }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+  /* ---------- OpenID conformance ---------- */
+  .oidf-badge {
+    display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 26px;
+    padding: 8px 14px; border-radius: 12px; font-size: .9rem; color: #d9f7ee;
+    background: rgba(76, 195, 138, .10); border: 1px solid rgba(94, 234, 212, .35);
+  }
+  .oidf-badge:hover { text-decoration: none; background: rgba(76, 195, 138, .17); }
+  .oidf-badge .tick { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #2bb37a; color: #04140d; font-weight: 800; font-size: .72rem; }
+  .oidf-badge b { color: #fff; font-weight: 600; }
+  .oidf-badge .go { color: #f4b733; font-weight: 600; }
+  .oidf .wrap { display: grid; gap: 28px; }
+  @media (min-width: 960px) { .oidf .wrap { grid-template-columns: 1.05fr .95fr; align-items: start; } }
+  .oidf .section-head { margin-bottom: 0; }
+  .oidf-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 26px; }
+  .oidf-stat { padding: 14px 16px; }
+  .oidf-stat .n { font: 800 1.7rem/1 "Plus Jakarta Sans", Inter, sans-serif; color: var(--ink); }
+  .oidf-stat .l { font-size: .8rem; color: var(--muted); margin-top: 6px; }
+  .oidf-stat.zero { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); background: color-mix(in srgb, var(--ok) 8%, var(--surface)); }
+  .oidf-stat.zero .n { color: var(--ok); }
+  .oidf-profiles { list-style: none; margin: 18px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .oidf-profiles li { font-size: .76rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--line)); }
+  .oidf-left .btn-report { margin-top: 22px; }
+  .oidf-sponsor { padding: 24px 24px 22px; border-top: 4px solid var(--gold); }
+  .oidf-sponsor .kicker { color: var(--gold); margin-bottom: 8px; }
+  .oidf-sponsor h3 { font-size: 1.2rem; }
+  .oidf-sponsor p { color: var(--muted); margin: 10px 0 0; font-size: .95rem; }
+  .oidf-sponsor p strong { color: var(--ink); }
+  .oidf-price { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+  .oidf-price div { flex: 1 1 140px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: .8rem; color: var(--muted); }
+  .oidf-price b { display: block; font: 800 1.2rem/1.2 "Plus Jakarta Sans", Inter, sans-serif; color: var(--ink); }
+  .oidf-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  .btn-sponsor { background: var(--gold); color: #1b1300; }
+  .btn-sponsor:hover { filter: brightness(1.08); }
+  .btn-plain { border-color: var(--line); color: var(--ink); background: var(--surface); }
+  .btn-plain:hover { border-color: var(--brand); }
+  .oidf-fine { font-size: .8rem !important; margin-top: 12px !important; }
+
   /* webhooks teaser */
   #webhooks { padding-top: 0; }
   .webhooks-teaser { padding: 24px; display: grid; gap: 18px; align-items: center; }
@@ -592,6 +629,11 @@
           <span>SQLite · MySQL · PostgreSQL</span>
           <span>Written for AI agents</span>
         </div>
+        <a class="oidf-badge" href="#openid">
+          <span class="tick" aria-hidden="true">✓</span>
+          <span>OpenID Foundation conformance suite: <b>84 tests, 0 failed</b></span>
+          <span class="go">Help fund certification →</span>
+        </a>
       </div>
 
       <div class="hero-art">
@@ -1223,17 +1265,83 @@ signOut.onclick = () =&gt; ark.signoutRedirect(); <span class="c">// app + provi
     </div>
   </section>
 
+  <!-- ===== OpenID conformance =====
+       The newest local run of the OpenID Foundation's suite, and the ask to fund official certification.
+       Update the numbers and the report link with each published run; drop the sponsor card once certified. -->
+  <section class="oidf" id="openid">
+    <div class="wrap">
+      <div class="oidf-left">
+        <div class="section-head">
+          <div class="kicker">OpenID conformance <span class="pill">5 Dec 2026</span></div>
+          <h2>Tested with the OpenID Foundation's own suite. None failed.</h2>
+          <p>The suite the OpenID Foundation uses to certify OpenID Connect providers, run unchanged against ARK from
+            <code>main</code>: five test plans, 84 tests. The fixes behind this result ship in the first release after
+            v2.4.9. It is a self-run test, not a certification.</p>
+        </div>
+        <div class="oidf-stats" role="list" aria-label="Result">
+          <div class="card oidf-stat" role="listitem"><div class="n">45</div><div class="l">Passed</div></div>
+          <div class="card oidf-stat" role="listitem"><div class="n">21</div><div class="l">Passed with a warning</div></div>
+          <div class="card oidf-stat" role="listitem"><div class="n">16</div><div class="l">For a person to review</div></div>
+          <div class="card oidf-stat" role="listitem"><div class="n">2</div><div class="l">Skipped by the suite</div></div>
+          <div class="card oidf-stat" role="listitem"><div class="n">84</div><div class="l">Tests in all</div></div>
+          <div class="card oidf-stat zero" role="listitem"><div class="n">0</div><div class="l">Failed</div></div>
+        </div>
+        <ul class="oidf-profiles" aria-label="Test plans">
+          <li>Basic OP</li><li>Config OP</li><li>Form Post OP</li><li>RP-Initiated Logout OP</li><li>Back-Channel Logout OP</li>
+        </ul>
+        <a class="btn-report" href="conformance/2026-12-05-openid-conformance.html" target="_blank" rel="noopener">Read the report <span aria-hidden="true">↗</span><span class="visually-hidden">(opens in a new tab)</span></a>
+      </div>
+
+      <div class="card oidf-sponsor" id="sponsor">
+        <div class="kicker">Sponsor</div>
+        <h3>Help make it official.</h3>
+        <p>Only the OpenID Foundation can certify ARK, and certification has a fee. ARK is free, MIT-licensed open source with
+          no budget for it. <strong>A sponsor would pay for the certification</strong>: the fee, or the Foundation membership
+          that lowers it and opens the logout profiles. Every team using ARK gets an independently certified provider.</p>
+        <div class="oidf-price">
+          <div><b>$700</b>OpenID Connect, as a member</div>
+          <div><b>$3,500</b>OpenID Connect, non-member</div>
+          <div><b>Free</b>logout profiles, members only</div>
+        </div>
+        <div class="oidf-actions">
+          <a class="btn btn-sponsor" href="https://github.com/ir-dev/ark-oauth-oidc/issues/new?title=Sponsor%20the%20OpenID%20certification&amp;body=I%20would%20like%20to%20help%20fund%20the%20official%20OpenID%20Foundation%20certification%20of%20ARK%20Identity.%0A%0A-%20Organisation%20%28optional%29%3A%0A-%20What%20we%20can%20offer%20%28the%20certification%20fee%2C%20OpenID%20Foundation%20membership%2C%20or%20something%20else%29%3A%0A%0APlease%20do%20not%20post%20payment%20or%20contact%20details%20here%3B%20the%20maintainer%20will%20reply%20and%20move%20anything%20private%20to%20a%20private%20channel." target="_blank" rel="noopener">Offer to sponsor <span aria-hidden="true">↗</span><span class="visually-hidden">(opens a GitHub issue in a new tab)</span></a>
+          <a class="btn btn-plain" href="conformance/2026-12-05-openid-conformance.html#sponsor" target="_blank" rel="noopener">What is left to do</a>
+        </div>
+        <p class="oidf-fine">Fees per deployment, as listed by the OpenID Foundation on 4 Dec 2026
+          (<a href="https://openid.net/certification/fees/" target="_blank" rel="noopener">current fees</a>). The button opens a
+          public GitHub issue: never post payment or contact details in it.</p>
+      </div>
+    </div>
+  </section>
+
   <!-- ===== Reviews and reports =====
        Newest first. Each report is a static page named by its date: security reviews under
-       security/, performance tests under performance/. -->
+       security/, performance tests under performance/, OpenID conformance runs under conformance/. -->
   <section id="reviews">
     <div class="wrap">
       <div class="section-head">
         <div class="kicker">Reviews and reports</div>
         <h2>Reviewed in the open.</h2>
-        <p>Each security review is published with what was found, what was fixed and what operators need to do; each performance test with its method and every number measured. Every report opens in a new tab.</p>
+        <p>Each security review is published with what was found, what was fixed and what operators need to do; each performance test with its method and every number measured; each OpenID conformance run with every test's result. Every report opens in a new tab.</p>
       </div>
       <ol class="reviews">
+        <li class="card review">
+          <time class="review-date" datetime="2026-12-05"><span><span class="d">5</span><br><span class="m">Dec 2026</span></span></time>
+          <div class="review-body">
+            <h3>OpenID conformance: 84 tests of the OpenID Foundation's suite, none failed</h3>
+            <p>The suite the OpenID Foundation uses for certification, run unchanged against ARK from <code>main</code> for the
+              Basic, Config, Form Post, RP-Initiated Logout and Back-Channel Logout profiles. The report gives every test's result,
+              the eight failures the first run found and how they were fixed, what each review page showed, the warnings and
+              their causes, and what official certification still needs.</p>
+            <ul class="review-stats" aria-label="Summary">
+              <li class="fixed">0 failed</li>
+              <li class="fixed">8 fixed since the first run</li>
+              <li>45 passed · 21 warnings · 16 review · 2 skipped</li>
+              <li>self-run, not a certification</li>
+            </ul>
+          </div>
+          <a class="btn-report" href="conformance/2026-12-05-openid-conformance.html" target="_blank" rel="noopener">Read the report <span aria-hidden="true">↗</span><span class="visually-hidden">(opens in a new tab)</span></a>
+        </li>
         <li class="card review">
           <time class="review-date" datetime="2026-11-21"><span><span class="d">21</span><br><span class="m">Nov 2026</span></span></time>
           <div class="review-body">
@@ -1279,7 +1387,7 @@ signOut.onclick = () =&gt; ark.signoutRedirect(); <span class="c">// app + provi
       </div>
       <div class="specs">
         <div class="spec"><div class="rfc">RFC 6749 · 7636</div><h3>Authorization code + PKCE</h3><p>PKCE is required for public clients, with <code>S256</code> only.</p></div>
-        <div class="spec"><div class="rfc">OIDC Core · Discovery</div><h3>OpenID Connect</h3><p>ID tokens, UserInfo, <code>nonce</code>, <code>at_hash</code>, <code>sid</code> and discovery.</p></div>
+        <div class="spec"><div class="rfc">OIDC Core · Discovery</div><h3>OpenID Connect</h3><p>ID tokens, UserInfo, <code>nonce</code>, <code>at_hash</code>, <code>sid</code> and discovery, <a href="#openid">tested with the OpenID Foundation's suite</a>.</p></div>
         <div class="spec"><div class="rfc">RFC 9068 · 7517</div><h3>JWT access tokens &amp; JWKS</h3><p>Access tokens are <code>at+jwt</code>, with a published key set and two-phase rotation.</p></div>
         <div class="spec"><div class="rfc">RFC 8628</div><h3>Device authorization</h3><p>For CLIs and TVs, including <code>verification_uri_complete</code>.</p></div>
         <div class="spec"><div class="rfc">RFC 9126</div><h3>Pushed authorization requests</h3><p>Optional, and can be made mandatory per server.</p></div>
