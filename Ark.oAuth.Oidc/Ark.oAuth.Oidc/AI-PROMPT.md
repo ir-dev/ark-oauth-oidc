@@ -74,6 +74,17 @@ When using Ark.oAuth.Oidc:
     - One instance until setup is finished; each instance holds its own code.
     - A pipeline-deployed slot should skip the wizard: TenantId, BaseUrl, connection string and
       AdminUser:Password as app settings. Recipe 14 in AI-RECIPES.md has the commands.
+12. When something fails (a sign-in, a callback, a token call, a deployment), diagnose before changing
+    anything: give what was seen, word for word, to the support lexicon. On a running server: the
+    MCP tool support_diagnose, POST /api/oauth/v1/support/diagnose, or the console's Support page.
+    In code: Ark.oAuth.Oidc.Support.ArkSupport.Diagnose(text, status, "server"). Each match has the
+    cause, confirm steps, the fix and who makes it (developer / operator / hosting). Confirm first.
+    Never apply anything under "avoid". An empty answer means nothing known fits: do not invent one.
+13. How a sign-in is answered is a client setting: clients.response_mode ("Sign-in answer" in the
+    console; response_mode on client/upsert; MCP client_update). Empty = the application decides.
+    form_post is the fix for an application behind a firewall that answers
+    /signin-oidc?...&iss=https://... with its own 403; fragment for a browser-only application.
+    A request that names another mode is refused, never silently changed. Never remove or rename iss.
 ```
 
 ## 3. Capability map

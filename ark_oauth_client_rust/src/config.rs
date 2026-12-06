@@ -26,6 +26,11 @@ pub const DEFAULT_SCOPES: [&str; 4] = ["openid", "profile", "email", "offline_ac
 /// one yet; a client registered for it is refused here rather than failing at the token endpoint.
 pub const AUTH_METHODS: [&str; 3] = ["client_secret_basic", "client_secret_post", "none"];
 
+/// The response modes an application can ask for by name. Leaving the setting empty asks for
+/// none, and the provider then uses the mode registered for the client. `fragment` is not among
+/// them: a fragment stays in the browser, so a server-side application never receives it.
+pub const RESPONSE_MODES: [&str; 2] = ["query", "form_post"];
+
 /// Whether a URL points at this machine: `localhost`, 127.0.0.0/8 or `::1`.
 pub fn is_loopback_url(url: &Url) -> bool {
     match url.host() {
@@ -114,11 +119,21 @@ pub struct ArkOptions {
     pub scopes: Vec<String>,
     /// The `aud` an API expects; left empty, the one the provider publishes.
     pub audience: Option<String>,
+    /// How the provider hands the sign-in back to the redirect URI. Empty (the default) sends no
+    /// `response_mode` at all, so the provider uses the mode registered for the client (the
+    /// console's "Sign-in answer"), and `query` where none is registered. `query` or `form_post`
+    /// sends exactly that; the provider refuses a request that names a mode other than the one
+    /// registered for the client.
+    ///
+    /// Ask for `form_post` where something in front of the application refuses the callback URL:
+    /// the answer always carries `iss` (RFC 9207), the provider's address, and a web application
+    /// firewall that reads a link to another host in a query string as remote file inclusion
+    /// answers `/signin-oidc?…&iss=https://…` with its own 403.
     pub response_mode: String,
     pub prompt: Option<String>,
     pub acr_values: Option<String>,
     /// Added to every authorization request. They can add to it, never replace `state`, the
-    /// PKCE challenge, the redirect URI, the scope or the client id.
+    /// PKCE challenge, the redirect URI, the scope, the client id or the response mode.
     pub extra_authorization_params: BTreeMap<String, String>,
     pub clock_tolerance_seconds: i64,
     pub require_https: bool,
@@ -147,7 +162,7 @@ impl Default for ArkOptions {
             post_logout_redirect_uri: None,
             scopes: Vec::new(),
             audience: None,
-            response_mode: "query".into(),
+            response_mode: String::new(),
             prompt: None,
             acr_values: None,
             extra_authorization_params: BTreeMap::new(),
@@ -176,6 +191,7 @@ pub struct ArkConfig {
     pub post_logout_redirect_uri: Option<String>,
     pub scopes: Vec<String>,
     pub audience: Option<String>,
+    /// `query`, `form_post`, or empty: no `response_mode` is sent and the provider decides.
     pub response_mode: String,
     pub prompt: Option<String>,
     pub acr_values: Option<String>,
@@ -192,6 +208,15 @@ pub struct ArkConfig {
 }
 
 impl ArkConfig {
+    /// The response mode for a diagnostics page: the one asked for, or `provider decides`.
+    pub fn response_mode_label(&self) -> &str {
+        if self.response_mode.is_empty() {
+            "provider decides"
+        } else {
+            &self.response_mode
+        }
+    }
+
     pub fn is_confidential(&self) -> bool {
         self.token_endpoint_auth_method != "none"
     }
@@ -297,15 +322,19 @@ pub fn normalize_config(options: &ArkOptions) -> ArkResult<ArkConfig> {
         require_absolute_url(value, "post_logout_redirect_uri")?;
     }
 
-    let response_mode = if options.response_mode.trim().is_empty() {
-        "query".to_string()
-    } else {
-        options.response_mode.trim().to_string()
-    };
-    if response_mode != "query" {
+    // Here, so a mistyped value stops at construction rather than showing as a sign-in the
+    // provider turns down. Empty stays empty: no mode is then named and the provider decides.
+    let response_mode = options.response_mode.trim().to_ascii_lowercase();
+    if !response_mode.is_empty() && !RESPONSE_MODES.contains(&response_mode.as_str()) {
         return Err(ArkError::config(format!(
-            "ark_oauth_client: 'response_mode' is '{response_mode}'; the Rust port reads the \
-             authorization response from the query string only."
+            "ark_oauth_client: 'response_mode' is '{}'; use 'query' or 'form_post', or leave it \
+             empty and the provider uses the mode registered for the client.{}",
+            options.response_mode.trim(),
+            if response_mode == "fragment" {
+                " A fragment stays in the browser, so a server-side application never receives it."
+            } else {
+                ""
+            }
         )));
     }
 
@@ -433,6 +462,36 @@ mod tests {
         assert!(bad("https://app.example.com/signin-oidc#x"));
         assert!(bad("http://app.example.com/signin-oidc"));
         assert!(!bad("http://localhost:8080/signin-oidc"));
+    }
+
+    #[test]
+    fn the_response_mode_is_not_named_unless_the_application_asks() {
+        let with = |mode: &str| {
+            normalize_config(&ArkOptions {
+                response_mode: mode.into(),
+                ..options("https://idp.example.com/t", "app")
+            })
+        };
+        assert_eq!(ArkOptions::default().response_mode, "");
+        let unset = with("").unwrap();
+        assert_eq!(unset.response_mode, "");
+        assert_eq!(unset.response_mode_label(), "provider decides");
+        assert_eq!(with("  ").unwrap().response_mode, "");
+        assert_eq!(with("query").unwrap().response_mode, "query");
+        assert_eq!(
+            with("form_post").unwrap().response_mode_label(),
+            "form_post"
+        );
+        assert_eq!(with(" Form_Post ").unwrap().response_mode, "form_post");
+
+        let refused = with("web_message").unwrap_err().to_string();
+        assert!(
+            refused.starts_with("ark_oauth_client: 'response_mode' is 'web_message'; "),
+            "{refused}"
+        );
+        assert!(refused.contains("'query' or 'form_post'"), "{refused}");
+        let fragment = with("fragment").unwrap_err().to_string();
+        assert!(fragment.contains("never receives it"), "{fragment}");
     }
 
     #[test]

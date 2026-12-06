@@ -191,6 +191,16 @@ application and its administrators `app_registration`, `app_integration`, `app_u
 `app_secret_rotate`, `agent_caller_list`, `user_list`, `user_get`, `user_diagnose`, `access_grant`,
 `access_set_claims`, `access_revoke`, `onboard_user`, `user_tokens_revoke`, `audit_search`.
 
+**Every level: support.** `support_diagnose` takes what was seen, word for word (an error message, the address
+from the address bar, a log line; `status` and `library` when known) and answers with the known issues that fit,
+from the [support lexicon](../../agents/agent-002-support/README.md): what each is usually mistaken for, the
+cause, how to confirm it, the fix and who makes it (`developer`, `operator`, `hosting`). It is deterministic, and
+an empty `matches` means nothing known fits: ask for the exact text, never invent a cause. With the authority for
+it, the answer also carries `registration` (findings about the client: at the client level for its administrators,
+at the tenant level with `client_id`) and `server` (the operator only: forwarded headers, scheme, `BaseUrl`).
+`support_skills` lists the lexicon, or returns one skill in full by `id`. `client_update` takes `response_mode`
+(`application`, `form_post`, `query`, `fragment`): how a sign-in is answered for that client.
+
 `setup_status`, `host_overview` and `tenant_overview` are where an agent starts: each ends in `next_steps`, in
 order of urgency, with the tool and the arguments for every step. `user_diagnose` goes through the conditions
 of a sign-in in the order the server checks them.

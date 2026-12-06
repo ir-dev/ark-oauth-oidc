@@ -89,6 +89,32 @@
                 <code>@Model.AuthError</code>
             </div>
         }
+        @* What the support lexicon makes of the failure above or of an unreachable provider:
+           ArkSetupModel.Diagnosis. One call, no network; the same answer `ark-doctor` gives in the
+           Python and Node clients and the console's Support page gives the operator. *@
+        @if (Model.Diagnosis is { } diagnosis)
+        {
+            foreach (var match in diagnosis.Matches.Where(m => m.Confidence != "low").Take(2))
+            {
+                <div class="note" style="margin-top:12px">
+                    <strong>@match.Title</strong> <span class="pill @(match.Confidence == "high" ? "warn" : "")">@(match.Confidence == "high" ? "fits" : "likely")</span><br />
+                    @match.Cause
+                    <ul style="margin:8px 0 0 18px">
+                        @foreach (var fix in match.Fix)
+                        {
+                            <li>
+                                <em>@fix.Who:</em> @fix.Do
+                                @if (fix.Settings != null && fix.Settings.TryGetValue("dotnet", out var setting))
+                                {
+                                    <br /><code>@setting</code>
+                                }
+                            </li>
+                        }
+                    </ul>
+                    <small>Support skill <code>@match.Id</code></small>
+                </div>
+            }
+        }
     </div>
 
     <aside class="sx-checks" aria-label="Live checks">

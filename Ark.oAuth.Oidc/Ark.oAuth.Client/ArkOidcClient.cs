@@ -99,6 +99,10 @@ namespace Ark.oAuth
             if (string.IsNullOrWhiteSpace(authority))
                 throw new ApplicationException(
                     "ark_oauth_client: set 'Authority' (or 'AuthServerUrl' + 'TenantId') to the issuer URL of your Ark server.");
+            var responseMode = config.ResolveResponseMode(); // here, so a mistyped value stops start-up
+            // Whether the application named a mode at all. Left unnamed, the request carries no
+            // response_mode and the provider uses the one registered for this client.
+            var responseModeNamed = !string.IsNullOrWhiteSpace(config.ResponseMode);
 
             var builder = services.AddAuthentication(options =>
             {
@@ -157,7 +161,16 @@ namespace Ark.oAuth
                 // OAuth 2.1 removes them, and this server does not issue tokens from /authorize.
                 options.ResponseType = OpenIdConnectResponseType.Code;
                 options.UsePkce = true;
-                options.ResponseMode = OpenIdConnectResponseMode.Query;
+                // Unset, the request names no response mode and the provider decides: the mode its
+                // operator registered for this client ("Sign-in answer" in the console), or query.
+                // That is how a firewall that refuses a callback URL carrying the provider's
+                // address is fixed without redeploying this application. The handler leaves
+                // response_mode out for code + query, which is exactly "not named"; an explicit
+                // "query" is put on the request in OnRedirectToIdentityProvider below.
+                // The handler reads a GET or a form POST at the callback whichever was asked for,
+                // and its correlation and nonce cookies are SameSite=None already, which the
+                // cross-site POST of form_post needs.
+                options.ResponseMode = responseMode;
 
                 options.CallbackPath = config.CallbackPath ?? "/signin-oidc";
                 options.SignedOutCallbackPath = config.SignedOutCallbackPath ?? "/signout-callback-oidc";
@@ -205,6 +218,10 @@ namespace Ark.oAuth
                         if (items.TryGetValue(ArkChallengeProperties.MaxAgeItem, out var maxAge)
                             && !string.IsNullOrWhiteSpace(maxAge))
                             ctx.ProtocolMessage.MaxAge = maxAge;
+                        // An application that asked for query by name sends it by name, so that a
+                        // provider registered for another mode says so instead of answering in it.
+                        if (responseModeNamed && string.IsNullOrEmpty(ctx.ProtocolMessage.ResponseMode))
+                            ctx.ProtocolMessage.ResponseMode = responseMode;
                         return Task.CompletedTask;
                     },
                     // RP-Initiated Logout 1.0 lets the client name itself, and the Python, Node,
@@ -241,6 +258,9 @@ namespace Ark.oAuth
                         // A failed callback should land somewhere useful rather than throwing a
                         // raw exception page at the user.
                         ctx.HandleResponse();
+                        // One line in the log when the support lexicon knows this failure for
+                        // certain. What the user is sent to does not change.
+                        ArkSupportHints.Note(ctx.HttpContext, ctx.Failure?.Message);
                         var reason = Uri.EscapeDataString(ctx.Failure?.Message ?? "authentication_failed");
                         ctx.Response.Redirect($"{config.AuthErrorPath ?? "/"}?auth_error={reason}");
                         return Task.CompletedTask;

@@ -10,11 +10,18 @@
  * reads the same against the other.
  */
 
-/** Base class, so `catch (e) { if (e instanceof ArkError) ... }` covers everything from here. */
+/**
+ * Base class, so `catch (e) { if (e instanceof ArkError) ... }` covers everything from here.
+ *
+ * `support` is null, or the known issue this failure is: when a sign-in callback or discovery fails
+ * with something the support lexicon recognises for certain, the client puts the match here (its
+ * `cause`, how to `confirm` it, the `fix`) and logs one line naming it. See `support/hint.js`.
+ */
 export class ArkError extends Error {
   constructor(message, options) {
     super(message, options);
     this.name = new.target.name;
+    this.support = null;
   }
 }
 

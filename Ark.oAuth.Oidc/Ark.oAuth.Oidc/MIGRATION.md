@@ -136,8 +136,10 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
 ## Behavioural changes by version (from the .csproj notes)
 
 - **Next release — OpenID Connect conformance fixes. Backward compatible; nothing to configure.**
-  No Ark client package has to be upgraded, nothing new has to be set, and there is no schema change: redeploying the
-  previous version over the same database brings the old behaviour back. An application changes only if it parses
+  No Ark client package has to be upgraded, nothing new has to be set, and the one schema change is additive: a
+  nullable column, `clients.response_mode`, which the start-up schema sync adds and the previous version ignores
+  (checked: 2.4.9's code reads and saves clients over a database that has it, and leaves its value alone), so
+  redeploying the previous version over the same database brings the old behaviour back. An application changes only if it parses
   `updated_at` as a date, sends a request object, or signs out to a `post_logout_redirect_uri` that is not registered
   byte for byte. Before upgrading, read **Before you upgrade** at the end of this entry: a key retirement, a host with
   no `BaseUrl` and an overridden consent view each need a look. Found by a run of the OpenID Foundation's conformance
@@ -219,6 +221,28 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
     handler: `ctx.ProtocolMessage.ClientId ??= ctx.Options.ClientId`.
   - `ArkTokenService.ValidateIdTokenHintAsync(token, tenant, issuer)` is new (no age limit); the overload with
     `maxAge` is kept for code that calls it.
+
+  - **New: a response mode per client** (`clients.response_mode`; console → a client → Policy → *Sign-in answer*;
+    `response_mode` on `client/upsert` and `provision/client`; MCP `client_update`). Empty, the default, is "the
+    application decides" and nothing changes. With `form_post`, `query` or `fragment` registered, an authorization
+    request that names no `response_mode` is answered in that mode, and one that names another gets
+    `error=invalid_request` ("this client is registered for response_mode X; the request asked for Y"), returned in the
+    registered mode. A save that does not carry the field leaves it alone, so an older console tab or script cannot
+    clear it. It exists for one case above all: a firewall in front of an application that answers
+    `/signin-oidc?code=…&iss=https://…` with its own 403, because it reads `iss` (RFC 9207) as a link to another site.
+    Setting *Form post* moves the answer into a POST body with no application redeployed, for every version of
+    `Ark.oAuth.Client` (the stock handler names no mode and reads a form post) and for the Python, Node and Rust
+    clients from this release. **Their earlier versions, and the browser client's, always name `query`**: registering
+    another mode refuses every sign-in to such an application until it is upgraded or its own setting agrees. A
+    browser-only application gets *Fragment*, never *Form post*. Standards: a registered mode is extension client
+    metadata (RFC 7591 §2), the same shape as OIDC's `default_max_age`; discovery is unchanged and `iss` is never
+    dropped or renamed.
+  - **New: Ark Support** (`Support/`, the lexicon and matcher of `agents/agent-002-support`, embedded in the assembly;
+    anything that builds the server already needed `agents/` in its checkout). Console page `/{tenant}/admin/support`
+    (operator), `POST /api/oauth/v1/support/diagnose` and `GET …/support/skills`, `/skills/{id}`, `/lexicon`, `/check`
+    (management API authorisation), MCP tools `support_diagnose` and `support_skills`. Additive: no table, no setting,
+    nothing at start-up, nothing on the request path. What is pasted is matched in memory and neither stored nor
+    logged. A host that overrides `Views/Admin/_ConsoleHeader.cshtml` adds the Support link itself.
 
   **Before you upgrade** (no client version avoids these):
 

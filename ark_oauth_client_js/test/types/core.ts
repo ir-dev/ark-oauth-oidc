@@ -44,3 +44,30 @@ async function flow() {
   svelteLike();
 }
 void flow;
+
+// The response mode: unset (the provider decides), or one of the two a browser can read.
+new ArkBrowserClient({ authority: 'https://idp.example.com/my_idp', clientId: 'my-spa', responseMode: 'fragment' });
+new ArkBrowserClient({ authority: 'https://idp.example.com/my_idp', clientId: 'my-spa', responseMode: null });
+// @ts-expect-error form_post needs a server
+new ArkBrowserClient({ authority: 'https://idp.example.com/my_idp', clientId: 'my-spa', responseMode: 'form_post' });
+const mode: 'query' | 'fragment' | null = ark.config.responseMode;
+void mode;
+
+// Ark Support, from the package root and from its own entry point.
+import { diagnose, formatReport, skills, skill, lexiconVersion, LEXICON_VERSION, ArkError, type ArkSupportReport } from 'ark-oauth-client-js';
+import { diagnose as diagnoseFromSubpath, type ArkSupportMatch, type ArkSupportSkill } from 'ark-oauth-client-js/support';
+
+const report: ArkSupportReport = diagnose('/signin-oidc?code=…&state=…&iss=https%3A%2F%2Fidp.example.com%2Fmy_idp', { status: 403, library: 'browser' });
+const samePositional: ArkSupportReport = diagnoseFromSubpath('403 Forbidden', 403, 'browser', 3);
+const first: ArkSupportMatch | undefined = report.matches[0];
+if (first?.confidence === 'high') console.log(first.id, first.looks_like, first.fix[0]?.settings?.browser, first.probe);
+console.log(formatReport(report, 'browser'), formatReport(samePositional), formatReport(report, { library: 'node' }));
+const all: readonly ArkSupportSkill[] = skills();
+const one: ArkSupportSkill | null = skill(all[0]?.id ?? '');
+const version: { version: number; updated: string } = lexiconVersion();
+console.log(one?.signals[0]?.weight, version.updated, LEXICON_VERSION + 1);
+
+function onFailure(e: unknown) {
+  if (e instanceof ArkError && e.support) console.log(e.support.id, e.support.cause, e.support.fix.map((f) => f.do));
+}
+void onFailure;

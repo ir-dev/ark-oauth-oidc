@@ -58,6 +58,29 @@ namespace Ark.oAuth
         /// <summary>Where to land when the sign-in callback fails. Receives ?auth_error=…</summary>
         public string? AuthErrorPath { get; set; }
 
+        /// <summary>
+        /// How the provider hands the sign-in back to <see cref="CallbackPath"/>: <c>query</c>,
+        /// in the callback URL, or <c>form_post</c>, in the body of a POST the browser makes from
+        /// the provider's page. Same setting as the Python (<c>response_mode</c>) and Node
+        /// (<c>responseMode</c>) ports.
+        ///
+        /// Leave it unset and the request names no mode, so the provider decides: the mode its
+        /// operator registered for this client ("Sign-in answer" in the Ark console), and
+        /// <c>query</c> where none is registered. The callback reads either. Naming a mode here
+        /// that differs from the registered one is refused by the provider, with a message that
+        /// names both.
+        ///
+        /// <c>form_post</c> is for where something in front of this application refuses the
+        /// callback URL. The answer always carries <c>iss</c> (RFC 9207), which is the provider's
+        /// address, and a web application firewall that treats a link to another host in a query
+        /// string as remote file inclusion (ModSecurity "Off-Domain Reference/Link", OWASP CRS
+        /// 931130 and the rule sets derived from it) answers the callback with its own 403 before
+        /// this application sees it. Nothing needs registering for it: the redirect URI is the
+        /// same, and every Ark server supports both modes.
+        /// <see cref="ArkSupportProbes.ProbeCallbackAsync"/> tells whether that is happening.
+        /// </summary>
+        public string? ResponseMode { get; set; }
+
         public string? CookieName { get; set; }
         /// <summary>Claim type Ark authorization claims are projected onto. Defaults to "role".</summary>
         public string? RoleClaimType { get; set; }
@@ -98,6 +121,23 @@ namespace Ark.oAuth
 
         public List<string> ResolveScopes() =>
             Scopes is { Count: > 0 } ? Scopes : new List<string> { "openid", "profile", "email", "offline_access" };
+
+        /// <summary>
+        /// <see cref="ResponseMode"/> as the handler is configured: <c>query</c> unless
+        /// <c>form_post</c> was asked for. Unset is <c>query</c> here too, and then the request
+        /// names no mode at all (see <see cref="ResponseMode"/>). Anything else is refused at
+        /// start-up, because a typing mistake here would otherwise only show as a sign-in that
+        /// the provider turns down.
+        /// </summary>
+        public string ResolveResponseMode()
+        {
+            var mode = (ResponseMode ?? "").Trim().ToLowerInvariant();
+            if (mode is "" or "query") return "query";
+            if (mode is "form_post") return "form_post";
+            throw new ApplicationException(
+                $"ark_oauth_client: 'ResponseMode' is '{ResponseMode}'; use 'query' or 'form_post'." +
+                (mode == "fragment" ? " A fragment stays in the browser, so a server-side application never receives it." : ""));
+        }
     }
     public class ArkCert
     {

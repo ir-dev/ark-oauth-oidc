@@ -7,6 +7,7 @@ import { createNonce, createPkcePair, createState } from './pkce.js';
 import { fixedTimeEqual, randomToken, sha256 } from './crypto.js';
 import { signJwt, verifyJwt } from './jwt.js';
 import { ArkCallbackError, ArkConfigError, ArkOAuthError, ArkTokenError } from './errors.js';
+import { supportHint } from './support/hint.js';
 
 /**
  * The Ark OAuth 2.1 / OpenID Connect client.
@@ -43,7 +44,13 @@ export class ArkOAuthClient {
 
   /** The provider's discovery document, cached. Every endpoint below is read from it. */
   async metadata({ force = false } = {}) {
-    return this.#metadata.get(this.#config.authority, { force });
+    try {
+      return await this.#metadata.get(this.#config.authority, { force });
+    } catch (error) {
+      // The same error, thrown on as it was. A known cause is named in the log and left on it.
+      supportHint(error, { logger: this.#config.logger });
+      throw error;
+    }
   }
 
   /** The provider's published signing keys, cached and refreshed across key rotation. */
@@ -107,7 +114,9 @@ export class ArkOAuthClient {
       state,
       code_challenge: codeChallenge,
       code_challenge_method: codeChallengeMethod,
-      response_mode: options.responseMode ?? config.responseMode,
+      // Named only when the application asked for one. Left out, the provider uses the mode its
+      // operator registered for this client, and query where none is registered.
+      ...((options.responseMode ?? config.responseMode) ? { response_mode: options.responseMode ?? config.responseMode } : {}),
       ...(nonce ? { nonce } : {}),
       ...(options.prompt ?? config.prompt ? { prompt: options.prompt ?? config.prompt } : {}),
       ...(options.loginHint ? { login_hint: options.loginHint } : {}),
@@ -699,6 +708,9 @@ export class ArkOAuthClient {
       scopes: [...config.scopes],
       redirectUri: config.redirectUri ?? (origin ? `${origin.replace(/\/+$/, '')}${callbackPath}` : null),
       postLogoutRedirectUri: config.postLogoutRedirectUri,
+      // What is sent as response_mode. Unset, nothing is sent and the provider answers the way its
+      // operator registered for this client.
+      responseMode: config.responseMode ?? 'provider decides',
       origin: origin ?? null,
       tenantId,
       // Where the client is registered, and the provider's own page of what it expects from it.
@@ -766,6 +778,15 @@ export class ArkOAuthClient {
     if (methods.length > 0 && !methods.includes(config.tokenEndpointAuthMethod)) {
       report.problems.push(
         `This client authenticates with '${config.tokenEndpointAuthMethod}', which the tenant does not list (${methods.join(', ')}).`
+      );
+    }
+
+    // Only a mode this application names can be one the provider lacks: unset, the provider picks
+    // from its own.
+    const modes = metadata.response_modes_supported ?? [];
+    if (config.responseMode && modes.length > 0 && !modes.includes(config.responseMode)) {
+      report.problems.push(
+        `The provider does not support response_mode '${config.responseMode}' (it lists ${modes.join(', ')}). Leave responseMode unset to let the provider decide.`
       );
     }
 

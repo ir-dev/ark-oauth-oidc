@@ -74,6 +74,11 @@
             {
                 <a class="ark-nav-link" href="@ViewBag.DataUrl" aria-current="@(page == "data" ? "page" : null)">Data</a>
             }
+            @* Always: what goes wrong is part of every server too. *@
+            @if (ViewBag.SupportUrl is string supportUrl)
+            {
+                <a class="ark-nav-link" href="@supportUrl" aria-current="@(page == "support" ? "page" : null)">Support</a>
+            }
         }
     </nav>
 

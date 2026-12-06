@@ -15,13 +15,14 @@ directly for CLIs, workers, Django, FastAPI, or any flow without a browser.
 from __future__ import annotations
 
 import hashlib
+import logging
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 from urllib.parse import parse_qsl, urlencode
 
-from .config import ArkConfig, normalize_config
+from .config import ArkConfig, normalize_config, resolve_response_mode
 from .crypto import fixed_time_equal, random_token
 from .discovery import MetadataResolver
 from .errors import ArkCallbackError, ArkConfigError, ArkOAuthError, ArkTokenError
@@ -30,8 +31,12 @@ from .jwt import sign_jwt, verify_jwt
 from .pkce import create_nonce, create_pkce_pair, create_state
 from .tokens import ACCESS_TOKEN_TYPE, TOKEN_EXCHANGE_GRANT, TokenSet
 from .http import basic_auth_header, get_json, post_form, request as http_request
+from .support.hints import note_failure
 
 __all__ = ["ArkOAuthClient", "AuthorizationRequest", "create_ark_client"]
+
+# Silent unless the application configures logging.
+_log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -149,7 +154,14 @@ class ArkOAuthClient:
         return_to: Optional[str] = None,
         extra: Optional[Mapping[str, Any]] = None,
     ) -> AuthorizationRequest:
-        """Starts a sign-in: builds the URL to send the browser to, and returns the transaction."""
+        """
+        Starts a sign-in: builds the URL to send the browser to, and returns the transaction.
+
+        ``response_mode`` (``query``, ``form_post`` or ``fragment``) overrides the configured one
+        for this request. With neither, the request names none and the provider answers in the mode
+        registered for the client, so read the answer from wherever it arrives: the query string of
+        a GET, or the form body of a POST.
+        """
         config = self._config
         metadata = self.metadata()
 
@@ -180,8 +192,12 @@ class ArkOAuthClient:
             "state": state,
             "code_challenge": pkce.code_challenge,
             "code_challenge_method": pkce.code_challenge_method,
-            "response_mode": response_mode or config.response_mode,
         }
+        # Named only when the application asked for one. Left out, the provider answers in the mode
+        # registered for this client, which is what lets its operator change it without a redeploy.
+        mode = resolve_response_mode(response_mode) or config.response_mode
+        if mode:
+            params["response_mode"] = mode
         if nonce:
             params["nonce"] = nonce
         if prompt or config.prompt:
@@ -236,6 +252,10 @@ class ArkOAuthClient:
         """
         Reads the authorization response out of whatever the web framework handed you: a full URL,
         a query string, or the parsed query/body of a ``form_post`` callback.
+
+        Read both: the query string on a GET and the form body on a POST. Which of the two arrives
+        is the provider's choice unless ``response_mode`` is set, and a callback that reads only
+        one of them breaks the day the client's registration is changed.
         """
         if not source:
             return {}
@@ -264,7 +284,22 @@ class ArkOAuthClient:
         from one provider to another; the code is exchanged with the PKCE verifier that only this
         process holds; and the ID token is verified against the provider's keys, its ``nonce``, and
         its ``at_hash``/``c_hash``.
+
+        A failure the Ark Support lexicon knows for certain is raised as it always was, with the
+        match on it as ``error.support`` and one line in the log naming the skill.
         """
+        try:
+            return self._handle_callback(response_params, transaction, redirect_uri)
+        except Exception as error:
+            note_failure(error, _log)
+            raise
+
+    def _handle_callback(
+        self,
+        response_params: Any,
+        transaction: Union[AuthorizationRequest, Mapping[str, Any]],
+        redirect_uri: Optional[str],
+    ) -> TokenSet:
         params = ArkOAuthClient.read_callback_params(response_params)
         metadata = self.metadata()
 
@@ -906,6 +941,9 @@ class ArkOAuthClient:
             "redirect_uri": config.redirect_uri
             or (f"{origin.rstrip('/')}/signin-oidc" if origin else None),
             "post_logout_redirect_uri": config.post_logout_redirect_uri,
+            # What is sent as response_mode. Unset, nothing is, and the provider answers in the
+            # mode registered for the client.
+            "response_mode": config.response_mode or "provider decides",
             "discovery_url": config.discovery_url,
             "discovery_ok": False,
             "discovery_error": None,
@@ -974,6 +1012,14 @@ class ArkOAuthClient:
             problems.append(
                 f"This client authenticates with '{config.token_endpoint_auth_method}', which the "
                 f"tenant does not list ({', '.join(methods)})."
+            )
+
+        # Only for a mode this application names: unset, the choice is the provider's own.
+        modes = metadata.get("response_modes_supported") or []
+        if config.response_mode and modes and config.response_mode not in modes:
+            problems.append(
+                f"The provider does not support response_mode '{config.response_mode}' (it lists "
+                f"{', '.join(modes)}). Leave response_mode unset to let the provider decide."
             )
 
         if config.use_par and not metadata.get("pushed_authorization_request_endpoint"):

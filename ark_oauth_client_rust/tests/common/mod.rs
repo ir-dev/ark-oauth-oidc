@@ -8,6 +8,9 @@
 //! byte for byte, RFC 7591/7592 registration behind a `client.register` token, `updated_at` as epoch
 //! seconds, and RP-initiated logout that redirects only on a verified `id_token_hint` and a
 //! registered return address (no hint: the confirmation page; anything unverifiable: a 400 page).
+//! A client may be registered for a response mode (the console's "Sign-in answer"): it applies when
+//! the request names none, a request that names another is refused in the registered mode, and
+//! `form_post` is answered with the page that posts the values to the redirect URI.
 //! The keys are generated in the test; nothing ever leaves the machine.
 
 #![allow(dead_code)]
@@ -40,6 +43,9 @@ pub const SESSION_SECRET: &str = "test-session-secret-not-real";
 pub const APP_HOST: &str = "127.0.0.1:3000";
 /// The user's `updated_at`, as the provider sends it: epoch seconds.
 pub const UPDATED_AT: i64 = 1_764_806_400;
+
+/// The response modes the provider knows, as the server lists them in discovery.
+pub const RESPONSE_MODES: [&str; 3] = ["query", "fragment", "form_post"];
 
 /// One RSA key: the PKCS#8 DER to sign with, and the public JWK the provider publishes.
 #[derive(Clone)]
@@ -119,6 +125,8 @@ pub struct ClientRecord {
     pub post_logout_redirect_uris: Vec<String>,
     pub scopes: Vec<String>,
     pub grant_types: Vec<String>,
+    /// The mode the operator registered for this client; `None`: the application decides.
+    pub response_mode: Option<String>,
 }
 
 /// Ways to make the provider misbehave, one test at a time.
@@ -179,6 +187,8 @@ pub struct IdpInner {
     pub jwks_fetches: usize,
     pub discovery_fetches: usize,
     pub rotate_refresh_tokens: bool,
+    /// What discovery lists as `response_modes_supported`.
+    pub response_modes_supported: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -208,6 +218,7 @@ fn default_clients(app_hosts: &[&str]) -> HashMap<String, ClientRecord> {
             post_logout_redirect_uris: logouts.clone(),
             scopes: scopes.clone(),
             grant_types: vec!["authorization_code".into(), "refresh_token".into()],
+            response_mode: None,
         },
     );
     clients.insert(
@@ -218,6 +229,7 @@ fn default_clients(app_hosts: &[&str]) -> HashMap<String, ClientRecord> {
             post_logout_redirect_uris: logouts,
             scopes,
             grant_types: vec!["authorization_code".into(), "refresh_token".into()],
+            response_mode: None,
         },
     );
     clients.insert(
@@ -228,6 +240,7 @@ fn default_clients(app_hosts: &[&str]) -> HashMap<String, ClientRecord> {
             post_logout_redirect_uris: vec![],
             scopes: vec!["client.register".into(), "reports.read".into()],
             grant_types: vec!["client_credentials".into()],
+            response_mode: None,
         },
     );
     clients
@@ -236,7 +249,12 @@ fn default_clients(app_hosts: &[&str]) -> HashMap<String, ClientRecord> {
 impl FakeIdp {
     /// Starts the provider on an ephemeral 127.0.0.1 port.
     pub async fn start() -> Self {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        Self::start_on("127.0.0.1:0").await
+    }
+
+    /// Starts the provider on an address of the caller's choosing, for a check with a real browser.
+    pub async fn start_on(address: &str) -> Self {
+        let listener = tokio::net::TcpListener::bind(address).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let base = format!("http://127.0.0.1:{port}");
         let issuer = format!("{base}/{TENANT}");
@@ -271,6 +289,7 @@ impl FakeIdp {
             jwks_fetches: 0,
             discovery_fetches: 0,
             rotate_refresh_tokens: true,
+            response_modes_supported: RESPONSE_MODES.iter().map(|m| m.to_string()).collect(),
         }));
 
         let tenant = format!("/{TENANT}");
@@ -376,6 +395,14 @@ impl FakeIdp {
         (status, location, response.text().await.unwrap())
     }
 
+    /// The authorization step when the answer is a form post: GET the authorize URL and return
+    /// what the provider's page would make the browser POST — where to, and the fields.
+    pub async fn authorize_form_post(&self, url: &str) -> (String, Vec<(String, String)>) {
+        let (status, _, body) = self.visit(url).await;
+        assert_eq!(status, 200, "expected the form-post page, got: {body}");
+        parse_form(&body)
+    }
+
     pub fn last_authorize(&self) -> HashMap<String, String> {
         self.with(|s| s.authorize_requests.last().cloned().unwrap_or_default())
     }
@@ -411,6 +438,7 @@ async fn discovery(State(state): State<Shared>) -> Response {
         "revocation_endpoint": format!("{i}/oauth2/revoke"),
         "scopes_supported": ["openid", "profile", "email", "offline_access", "client.register", "reports.read"],
         "response_types_supported": ["code"],
+        "response_modes_supported": s.response_modes_supported,
         "grant_types_supported": ["authorization_code", "refresh_token", "client_credentials"],
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
@@ -443,6 +471,88 @@ fn redirect_with(target: &str, params: &[(&str, &str)]) -> Response {
         .unwrap()
 }
 
+fn html_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#x27;")
+}
+
+fn html_unescape(value: &str) -> String {
+    value
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#x27;", "'")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+/// Reads a page holding one form: its `action`, and each hidden input's name and value, in order.
+/// Enough for the provider's form-post page and for the application's relay page.
+pub fn parse_form(body: &str) -> (String, Vec<(String, String)>) {
+    let attribute = |tag: &str, name: &str| -> Option<String> {
+        let start = tag.find(&format!("{name}=\""))? + name.len() + 2;
+        let end = tag[start..].find('"')? + start;
+        Some(html_unescape(&tag[start..end]))
+    };
+    let form = body
+        .split("<form")
+        .nth(1)
+        .unwrap_or_else(|| panic!("no form in: {body}"));
+    let action = attribute(form.split('>').next().unwrap(), "action").expect("a form action");
+    let fields = form
+        .split("<input")
+        .skip(1)
+        .map(|rest| rest.split('>').next().unwrap())
+        .filter_map(|tag| Some((attribute(tag, "name")?, attribute(tag, "value")?)))
+        .collect();
+    (action, fields)
+}
+
+/// The answer to an authorization request in the mode it is owed in: a redirect carrying the values
+/// in the query string (or the fragment), or, for `form_post`, the page that posts them to the
+/// redirect URI — one hidden input each, self-submitting, as the server's own page is.
+fn respond(target: &str, mode: &str, params: &[(&str, &str)]) -> Response {
+    match mode {
+        "form_post" => {
+            let inputs: String = params
+                .iter()
+                .map(|(name, value)| {
+                    format!(
+                        "<input type=\"hidden\" name=\"{}\" value=\"{}\" />",
+                        html_escape(name),
+                        html_escape(value)
+                    )
+                })
+                .collect();
+            axum::response::Html(format!(
+                "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\" />\
+                 <title>Signing you in…</title></head>\
+                 <body onload=\"document.forms[0].submit()\"><p>Signing you in…</p>\
+                 <form method=\"post\" action=\"{}\">{inputs}\
+                 <noscript><button type=\"submit\">Continue</button></noscript></form>\
+                 </body></html>",
+                html_escape(target)
+            ))
+            .into_response()
+        }
+        "fragment" => {
+            let query = url::form_urlencoded::Serializer::new(String::new())
+                .extend_pairs(params.iter())
+                .finish();
+            Response::builder()
+                .status(StatusCode::FOUND)
+                .header(header::LOCATION, format!("{target}#{query}"))
+                .body(Body::empty())
+                .unwrap()
+        }
+        _ => redirect_with(target, params),
+    }
+}
+
 async fn authorize(
     State(state): State<Shared>,
     Query(q): Query<HashMap<String, String>>,
@@ -467,11 +577,53 @@ async fn authorize(
     }
     let state_param = q.get("state").cloned().unwrap_or_default();
     let issuer = s.issuer.clone();
+    // The mode the request names; failing that the one the client is registered for; failing that
+    // query. From here on every answer, a refusal included, goes back to the client in a mode.
+    let requested = q.get("response_mode").filter(|m| !m.is_empty()).cloned();
+    let registered = client.response_mode.clone();
+    let mode = requested
+        .or_else(|| registered.clone())
+        .unwrap_or_else(|| "query".into());
+    let fallback = registered.clone().unwrap_or_else(|| "query".into());
+    if !RESPONSE_MODES.contains(&mode.as_str()) {
+        return respond(
+            &redirect_uri,
+            &fallback,
+            &[
+                ("error", "invalid_request"),
+                ("error_description", "unsupported response_mode."),
+                ("state", &state_param),
+                ("iss", &issuer),
+            ],
+        );
+    }
+    if let Some(registered) = registered.filter(|r| *r != mode) {
+        // Refused, never answered in the mode asked for: the operator registered the other one
+        // because this one does not arrive. The refusal goes back in the registered mode.
+        return respond(
+            &redirect_uri,
+            &registered,
+            &[
+                ("error", "invalid_request"),
+                (
+                    "error_description",
+                    &format!(
+                        "this client is registered for response_mode {registered}; the request \
+                         asked for {mode}. Remove the response mode from the application's \
+                         settings, or change the client's Sign-in answer."
+                    ),
+                ),
+                ("state", &state_param),
+                ("iss", &issuer),
+            ],
+        );
+    }
     if q.get("response_type").map(String::as_str) != Some("code")
         || q.get("code_challenge_method").map(String::as_str) != Some("S256")
     {
-        return redirect_with(
+        return respond(
             &redirect_uri,
+            &mode,
             &[
                 ("error", "invalid_request"),
                 ("state", &state_param),
@@ -485,8 +637,9 @@ async fn authorize(
         .split(' ')
         .any(|sc| !client.scopes.iter().any(|c| c == sc))
     {
-        return redirect_with(
+        return respond(
             &redirect_uri,
+            &mode,
             &[
                 ("error", "invalid_scope"),
                 ("state", &state_param),
@@ -507,10 +660,15 @@ async fn authorize(
     );
     let iss = s.tamper.iss_param.clone().unwrap_or(issuer);
     if s.tamper.omit_iss_param {
-        redirect_with(&redirect_uri, &[("code", &code), ("state", &state_param)])
-    } else {
-        redirect_with(
+        respond(
             &redirect_uri,
+            &mode,
+            &[("code", &code), ("state", &state_param)],
+        )
+    } else {
+        respond(
+            &redirect_uri,
+            &mode,
             &[("code", &code), ("state", &state_param), ("iss", &iss)],
         )
     }
@@ -1009,6 +1167,7 @@ async fn register(
                 .map(str::to_string)
                 .collect(),
             grant_types: list("grant_types"),
+            response_mode: None,
         },
     );
     s.registrations.insert(
@@ -1219,6 +1378,26 @@ impl Browser {
         self.request(request).await
     }
 
+    /// A POST another site's page makes the browser send, as the provider's form-post page does:
+    /// every cookie this application set is `SameSite=Lax`, so none of them goes with it.
+    pub async fn post_form_cross_site(&mut self, path: &str, form: &[(&str, &str)]) -> Page {
+        let body = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(form.iter())
+            .finish();
+        let mut builder = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header(header::HOST, &self.host)
+            .header(header::ACCEPT, "text/html")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header("sec-fetch-site", "cross-site");
+        if let Some(proto) = &self.forwarded_proto {
+            builder = builder.header("x-forwarded-proto", proto);
+        }
+        let request = builder.body(Body::from(body)).unwrap();
+        self.request(request).await
+    }
+
     /// Follows the app's challenge through the provider and back: returns the callback page.
     pub async fn through_provider(&mut self, idp: &FakeIdp, challenge: &Page) -> Page {
         assert_eq!(
@@ -1243,4 +1422,76 @@ impl Browser {
         let challenge = self.get(start).await;
         self.through_provider(idp, &challenge).await
     }
+}
+
+// =================================================================================================
+// what the library logged
+// =================================================================================================
+
+/// Collects what is logged on this thread while it lives: the level and the message of each event.
+/// A `#[tokio::test]` runs on one thread, so this sees everything the app under test logs.
+pub struct LogCapture {
+    lines: Arc<Mutex<Vec<(tracing::Level, String)>>>,
+    _guard: tracing::subscriber::DefaultGuard,
+}
+
+impl LogCapture {
+    pub fn start() -> Self {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let guard = tracing::subscriber::set_default(Collector(lines.clone()));
+        Self {
+            lines,
+            _guard: guard,
+        }
+    }
+
+    /// The messages logged so far at one level.
+    pub fn at(&self, level: tracing::Level) -> Vec<String> {
+        self.lines
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(l, _)| *l == level)
+            .map(|(_, message)| message.clone())
+            .collect()
+    }
+}
+
+struct Collector(Arc<Mutex<Vec<(tracing::Level, String)>>>);
+
+struct Message(String);
+
+impl tracing::field::Visit for Message {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        if field.name() == "message" {
+            self.0 = format!("{value:?}");
+        }
+    }
+}
+
+impl tracing::Subscriber for Collector {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        let mut message = Message(String::new());
+        event.record(&mut message);
+        self.0
+            .lock()
+            .unwrap()
+            .push((*event.metadata().level(), message.0));
+    }
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
 }

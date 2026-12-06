@@ -8,7 +8,7 @@
 //! | Path (default) | What it does |
 //! |---|---|
 //! | `login_path` (`/login`) | Starts a sign-in: `?returnTo=/somewhere` |
-//! | `callback_path` (`/signin-oidc`) | The authorization response: `state`, `iss`, PKCE, ID token, the access gate |
+//! | `callback_path` (`/signin-oidc`) | The authorization response, by GET or by POST: `state`, `iss`, PKCE, ID token, the access gate |
 //! | `signed_out_callback_path` (`/signout-callback-oidc`) | Back from the provider's logout |
 //! | `logout_path` (`/logout`) | Signs out here and at the provider |
 //! | `account_switch.access_denied_path` (`/ark/no-access`) | The built-in access-denied page |
@@ -23,6 +23,13 @@
 //! callback path that carries `state`, `nonce` and the PKCE verifier. Every cookie is `HttpOnly`
 //! and `SameSite=Lax`, and `Secure` unless the request reached a loopback host over plain http —
 //! so a scripted browser against `http://127.0.0.1` keeps its correlation cookie.
+//!
+//! The callback reads the answer from the query string of a GET or from the form body of a POST
+//! (`response_mode=form_post`), whatever the settings say, so the provider's operator can change
+//! the mode for this client without the application being redeployed. A form post comes from the
+//! provider's page, a cross-site POST that no `SameSite=Lax` cookie rides on, so the first one is
+//! answered with a small page that posts the same values again from this origin
+//! ([`ArkFormPostRelay`]); the correlation cookie comes with that one. The cookies are not loosened.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -49,8 +56,8 @@ use crate::access::endpoints::{
 };
 use crate::access::{
     ArkAccessDeniedPage, ArkAccessDeniedReasons, ArkAccessDeniedState, ArkAccessGate,
-    ArkChallengeProperties, ArkClientEvents, ArkDeniedAccount, ArkItems, ArkRequestInfo,
-    ArkSignOutPage, local_or_default,
+    ArkChallengeProperties, ArkClientEvents, ArkDeniedAccount, ArkFormPostRelay, ArkItems,
+    ArkRequestInfo, ArkSignOutPage, local_or_default,
 };
 use crate::auth_config::ArkAuthConfig;
 use crate::client::{
@@ -85,6 +92,7 @@ const SIGNOUT_PURPOSE: &str = "Ark.oAuth.Client.SignOut.v1";
 const SIGNOUT_COOKIE: &str = "ark_signout";
 /// A sign-in that is under way is kept for ten minutes, as in the Python and Node ports.
 const TRANSACTION_TTL_SECONDS: i64 = 600;
+/// The most that is read of a posted form, the callback's included.
 const FORM_LIMIT: usize = 64 * 1024;
 
 /// When the cookies this integration writes carry `Secure`.
@@ -349,6 +357,30 @@ fn html(status: StatusCode, body: String) -> Response {
     response
 }
 
+/// The relay page, with the headers it is safe under: nothing may cache it or frame it, it sends
+/// no referrer, and the one script it may run is the one its policy names by hash.
+fn relay(page: String) -> Response {
+    let mut response = (StatusCode::OK, page).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    if let Ok(policy) = HeaderValue::from_str(ArkFormPostRelay::csp()) {
+        headers.insert(header::CONTENT_SECURITY_POLICY, policy);
+    }
+    response
+}
+
 fn bearer_challenge(status: StatusCode, error: &str, description: &str) -> Response {
     let body = serde_json::json!({"error": error, "error_description": description}).to_string();
     let mut response = (status, body).into_response();
@@ -609,7 +641,7 @@ impl ArkAxum {
             }
         }
         if same_path(&path, &cfg.resolve_callback_path()) {
-            return self.complete_login(&cfg, &ctx).await;
+            return self.serve_callback(&cfg, &ctx, request).await;
         }
         if same_path(&path, &cfg.resolve_signed_out_callback_path()) {
             return self.signed_out_callback(&cfg, &ctx);
@@ -704,8 +736,32 @@ impl ArkAxum {
         with_cookies(found(&transaction.url), cookies)
     }
 
-    async fn complete_login(&self, cfg: &Arc<ArkAuthConfig>, ctx: &RequestCtx) -> Response {
-        let params = ctx.query();
+    /// The authorization response, however it arrives: in the query string of a GET, or in the
+    /// form body of a POST (`response_mode=form_post`). Which one is the provider's to say, since
+    /// its operator can register a mode for this client, so neither is refused on account of the
+    /// settings here. Every check that follows is the same for both.
+    async fn serve_callback(
+        &self,
+        cfg: &Arc<ArkAuthConfig>,
+        ctx: &RequestCtx,
+        request: Request,
+    ) -> Response {
+        let posted = ctx.method == Method::POST;
+        let params = if posted {
+            Self::read_form(request).await
+        } else {
+            ctx.query()
+        };
+        self.complete_login(cfg, ctx, params, posted).await
+    }
+
+    async fn complete_login(
+        &self,
+        cfg: &Arc<ArkAuthConfig>,
+        ctx: &RequestCtx,
+        params: HashMap<String, String>,
+        posted: bool,
+    ) -> Response {
         let callback_path = cfg.resolve_callback_path();
         let Some(state) = params.get("state").filter(|s| !s.is_empty()).cloned() else {
             let error = match params.get("error") {
@@ -718,6 +774,21 @@ impl ArkAxum {
             return self.fail(cfg, &error, Vec::new());
         };
         let cookie_name = correlation_cookie_name(&state);
+
+        // A form post from the provider's page is a cross-site POST, and the browser left this
+        // sign-in's correlation cookie (SameSite=Lax) behind. Answer with the page that posts the
+        // same values again from this origin; the cookie comes with that one. Once only: a body
+        // that says it was relayed is never relayed again, so a browser that really has no
+        // cookie gets the ordinary failure below rather than a loop. So does a request that
+        // carries the cookie but not a transaction that opens, and a body too long to relay.
+        if posted
+            && !params.contains_key(ArkFormPostRelay::MARKER)
+            && !ctx.cookies.contains_key(&cookie_name)
+        {
+            if let Some(page) = ArkFormPostRelay::build(&callback_path, &params) {
+                return relay(page);
+            }
+        }
         let spent = cookie_header(&cookie_name, "", &callback_path, 0, ctx.secure, None);
 
         // No transaction means the response cannot be tied to a sign-in this browser started: an
@@ -885,6 +956,11 @@ impl ArkAxum {
     /// `auth_error_path` with `?auth_error=…`, as the .NET client does.
     fn fail(&self, cfg: &ArkAuthConfig, error: &ArkError, cookies: Vec<HeaderValue>) -> Response {
         tracing::warn!("ark sign-in failed: {error}");
+        // One more line when the failure is a known issue: its id leads to the cause and the fix
+        // (`ark_oauth_client::support::skill`). Nothing about the response changes.
+        if let Some(known) = error.support() {
+            tracing::warn!("{}", crate::support::hint_line(&known));
+        }
         let path = cfg.resolve_auth_error_path();
         let separator = if path.contains('?') { '&' } else { '?' };
         with_cookies(

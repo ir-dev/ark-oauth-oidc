@@ -44,18 +44,24 @@ the version on its runners and commits nothing (see CLAUDE.md, "Releases go thro
 
     > cd /Users/Immanuel.Raj/Immi/git_src/ark-oauth-oidc/ark_oauth_client_rust
 
-    > cargo test --all-features                                         [VERIFIED]
-        test result: ok. 26 passed   (unit tests, src/)
-        test result: ok. 13 passed   (tests/axum_flow.rs)
-        test result: ok. 16 passed   (tests/client_flow.rs)
+    > cargo test --all-features                                         [VERIFIED 2026-12-06]
+        test result: ok. 38 passed   (unit tests, src/)
+        test result: ok. 23 passed   (tests/axum_flow.rs)
+        test result: ok. 24 passed   (tests/client_flow.rs)
         test result: ok. 6 passed    (tests/flows.rs)
-        test result: ok. 1 passed    (doctest)
+        test result: ok. 9 passed    (tests/support.rs)
+        test result: ok. 1 passed    (tests/support_hints.rs)
+        test result: ok. 2 passed    (doctests)
       Offline: a fake Ark provider on 127.0.0.1 with RSA keys generated in the test.
       Never point these tests at a real IdP.
+      tests/support.rs runs every case of tests/support_cases.json against src/support/lexicon.json.
+      Both are generated copies (`scripts/support.sh sync` in the repository root): a case that
+      fails here means the two copies are not from the same sync, not that a test needs editing.
 
-    > cargo test                                                        [VERIFIED 2026-12-02]
-        26 + 16 + 6 + 1 passed; tests/axum_flow.rs is skipped without the axum feature
-        ([[test]] required-features in Cargo.toml; before that it failed to compile).
+    > cargo test                                                        [VERIFIED 2026-12-06]
+        38 + 24 + 6 + 9 + 2 passed; tests/axum_flow.rs and tests/support_hints.rs are skipped
+        without the axum feature ([[test]] required-features in Cargo.toml; before that
+        axum_flow failed to compile).
 
     > cargo +1.85 check --all-features && cargo +1.85 check             [VERIFIED 2026-12-02]
         Both finish: the rust-version in Cargo.toml holds. (`rustup toolchain install 1.85
@@ -71,15 +77,20 @@ the version on its runners and commits nothing (see CLAUDE.md, "Releases go thro
  2. WHAT SHIPS
 --------------------------------------------------------------------------------
 
-    > cargo package --list --allow-dirty                                [VERIFIED]
+    > cargo package --list --allow-dirty                                [VERIFIED 2026-12-06]
       .cargo_vcs_info.json  CHANGELOG.md  Cargo.lock  Cargo.toml  Cargo.toml.orig  LICENSE
-      README.md  src/**/*.rs (27 files)  tests/axum_flow.rs  tests/client_flow.rs
-      tests/flows.rs  tests/common/mod.rs
+      README.md  src/**/*.rs (30 files)  src/support/lexicon.json  tests/axum_flow.rs
+      tests/client_flow.rs  tests/flows.rs  tests/support.rs  tests/support_hints.rs
+      tests/common/mod.rs  tests/support_cases.json
     Nothing else: `include` in Cargo.toml is an allow-list. The tests ship so the published
     crate tests itself; their secrets are fakes ("test-client-secret") for the fake provider.
+    The two JSON files must be in the list: the library embeds src/support/lexicon.json
+    (include_str!), so without it the packaged crate does not compile, and tests/support.rs
+    reads tests/support_cases.json. Checked on 2026-12-06 by unpacking the .crate and running
+    both test commands above inside it.
 
     > cargo package --allow-dirty                                        [VERIFIED]
-        Packaged 38 files, 454.8KiB (115.9KiB compressed)
+        Packaged 45 files, 603.6KiB (155.7KiB compressed)      (2026-12-06; it grows with the lexicon)
         Verifying ark-oauth-client v2.4.2 (...)
         Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.59s
       -> target/package/ark-oauth-client-2.4.2.crate

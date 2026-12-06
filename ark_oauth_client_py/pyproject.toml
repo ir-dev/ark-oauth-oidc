@@ -72,6 +72,11 @@ dev = [
     "twine>=5.0",
 ]
 
+# The command that looks an error, a URL or a log line up in the Ark Support lexicon of known
+# issues. Also `python -m ark_oauth_client.support`.
+[project.scripts]
+ark-doctor = "ark_oauth_client.support.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/ir-dev/ark-oauth-oidc/tree/main/ark_oauth_client_py#readme"
 Documentation = "https://github.com/ir-dev/ark-oauth-oidc/tree/main/ark_oauth_client_py#readme"

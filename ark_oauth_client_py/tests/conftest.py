@@ -21,6 +21,8 @@ def _reset(idp):
     idp.publish_audience = True
     idp.rotate_refresh_tokens = True
     idp.agents = {}
+    for record in idp.clients.values():
+        record.pop("response_mode", None)
     idp.user_claims_at = {}
     idp.user = {
         "sub": "alice@example.com",

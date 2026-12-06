@@ -45,6 +45,7 @@ namespace Ark.oAuth
                 Scopes = _config.ResolveScopes(),
                 RoleClaimType = _config.RoleClaimType ?? "role",
                 Origin = origin,
+                ResponseMode = string.IsNullOrWhiteSpace(_config.ResponseMode) ? null : _config.ResolveResponseMode(),
                 RedirectUri = origin + (_config.CallbackPath ?? "/signin-oidc"),
                 PostLogoutRedirectUri = origin + (_config.SignedOutCallbackPath ?? "/signout-callback-oidc"),
                 DiscoveryUrl = DiscoveryUrl(authority),
@@ -109,6 +110,19 @@ namespace Ark.oAuth
             ArkAuthority.RequireIssuer(metadata.Issuer, authority);
             return metadata;
         }
+
+        /// <summary>
+        /// Tells whether something in front of this application refuses the sign-in callback
+        /// because <c>iss</c> is a link to another host: the check behind the support skill
+        /// <c>callback-403-firewall-iss</c>. Two GETs to <paramref name="redirectUri"/>, with the
+        /// configured Authority as <c>iss</c>; nothing is signed in.
+        ///
+        /// The address is the caller's to give, as registered (<see cref="ArkSetupModel.RedirectUri"/>
+        /// is what the current request implies). It is not taken from the request here, because a
+        /// Host header is the visitor's to choose and this method fetches what it is given.
+        /// </summary>
+        public Task<ArkCallbackProbe> ProbeCallbackAsync(string redirectUri, CancellationToken cancellationToken = default) =>
+            ArkSupportProbes.ProbeCallbackAsync(redirectUri, _config.ResolveAuthority(), null, cancellationToken);
 
         public static string DiscoveryUrl(string authority) =>
             $"{authority.TrimEnd('/')}/.well-known/openid-configuration";

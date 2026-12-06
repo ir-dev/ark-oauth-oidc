@@ -1,5 +1,6 @@
 import { getJson } from './http.js';
 import { ArkConfigError, ArkOAuthError } from './errors.js';
+import { attachSupport } from './support/hint.js';
 
 /**
  * The discovery document (OpenID Connect Discovery 1.0 / RFC 8414).
@@ -44,7 +45,11 @@ export class MetadataResolver {
       (error) => {
         // A failed lookup is not cached, or one bad moment would wedge the page for the whole TTL.
         if (this.#entry === entry) this.#entry = null;
-        throw error;
+        // Every caller waiting on this lookup gets the same error object, so the support hint is
+        // worked out here, once, and not by each of them.
+        return attachSupport(error).then((hinted) => {
+          throw hinted;
+        });
       }
     );
     this.#entry = entry;

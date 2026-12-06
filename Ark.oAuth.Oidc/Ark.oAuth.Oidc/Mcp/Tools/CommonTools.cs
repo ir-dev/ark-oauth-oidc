@@ -47,6 +47,96 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             }
         };
 
+        // ---------------------------------------------------------------- support
+
+        /// <summary>
+        /// Ark Support, for an agent: the lexicon of known issues this server carries, and the
+        /// matcher over it (<see cref="Support.ArkSupport"/>). Offered at every level, to anyone
+        /// who may read: the lexicon is published with the package. What the server sees about a
+        /// registration, or about itself, is added only for a caller who administers it.
+        /// </summary>
+        public static List<ArkMcpTool> SupportTools() => new()
+        {
+            new ArkMcpTool
+            {
+                Name = "support_diagnose", Title = "Find the known issue behind a problem",
+                Description = "Give it what was seen, word for word: an error message, the address from the address bar, a log line, a response body. " +
+                    "It answers with the known issues that fit, most likely first, each with what it is usually mistaken for, the cause, a way to confirm it, and the fix with who makes it. " +
+                    "Deterministic: the same text gives the same answer. Use it before guessing, above all for a 403 or 500 nobody can explain. " +
+                    "An empty list means nothing known fits: ask for the exact text and status, and do not invent a cause.",
+                Role = ArkMcpRole.Anyone, Idempotent = true,
+                Params = new ArkMcpParams()
+                    .Text("observation", "What was seen, word for word. Several things pasted together is fine.", required: true, maxLength: 20000)
+                    .Int("status", "The HTTP status, when known.", min: 100, max: 599)
+                    .Text("library", "Where it was seen.", values: new[] { "server", "dotnet", "python", "node", "browser", "rust" })
+                    .Text("client_id", "At the tenant level: the application it happened with, to have its registration looked at too.", maxLength: 200),
+                Run = async call =>
+                {
+                    var a = call.Args;
+                    var library = a.Text("library");
+                    var report = Support.ArkSupport.Diagnose(a.Text("observation"), a.Int("status"), library);
+
+                    ArkClient? client = null;
+                    if (call.Endpoint.Level == ArkMcpLevel.Client && call.Caller.ClientAdmin) client = call.Client;
+                    else if (call.Endpoint.Level == ArkMcpLevel.Tenant && call.Caller.TenantAdmin && a.Text("client_id") is { } id)
+                        client = await ArkLookup.ClientAsync(call.Db, call.Tenant.tenant_id, id)
+                            ?? throw new ArkMcpToolException("unknown_client", $"there is no application '{id}' in this tenant.");
+
+                    object? registration = null;
+                    if (client != null)
+                    {
+                        call.Touches("client", client.client_id);
+                        var people = await call.Db.user_client_claims.CountAsync(m => m.client_id == client.id);
+                        var siblings = await call.Db.clients.AsNoTracking().Where(c => c.tenant_id == client.tenant_id).ToListAsync();
+                        Uri.TryCreate(call.Config.BaseUrl, UriKind.Absolute, out var configured);
+                        registration = new
+                        {
+                            client_id = client.client_id,
+                            findings = Support.ArkIdpSupport.CheckClient(client, people, siblings, configured?.Host ?? call.Http.Request.Host.Host).Select(Support.ArkIdpSupport.View)
+                        };
+                    }
+
+                    return new
+                    {
+                        lexicon_version = report.LexiconVersion,
+                        // The report's own field names, as every library writes them (MATCHING.md).
+                        matches = System.Text.Json.JsonSerializer.SerializeToNode(report.Matches, Support.ArkSupport.Json),
+                        registration,
+                        server = call.Caller.Operator
+                            ? new { findings = Support.ArkIdpSupport.CheckServer(call.Http, call.Config.BaseUrl, call.Db.Database.ProviderName).Select(Support.ArkIdpSupport.View) }
+                            : null,
+                        note = report.Matches.Count == 0
+                            ? "Nothing known fits. Ask for the message word for word, the address in the address bar and the HTTP status; support_skills lists everything that is known."
+                            : "Confirm before changing anything: each match says how. A fix marked operator is made on this server, developer in the application, hosting in what stands in front of either."
+                    };
+                }
+            },
+            new ArkMcpTool
+            {
+                Name = "support_skills", Title = "The known issues",
+                Description = "The support lexicon: every known issue of this server and of the client libraries, by id. Without arguments, the index (id, title, area, what it looks like). With id, that one in full, signals included. With area, the index of one area.",
+                Role = ArkMcpRole.Anyone, Idempotent = true,
+                Params = new ArkMcpParams()
+                    .Text("id", "One skill, in full.", maxLength: 100)
+                    .Text("area", "Only this area.", values: new[] { "sign-in", "sign-out", "tokens", "registration", "hosting", "server-setup", "database", "scale", "agents", "mcp", "webhooks", "packages", "audit" }),
+                Run = call =>
+                {
+                    if (call.Args.Text("id") is { } id)
+                    {
+                        var skill = Support.ArkSupport.Skill(id) ?? throw new ArkMcpToolException("unknown_skill", $"there is no skill '{id}'. Call support_skills without arguments for the index.");
+                        return Task.FromResult<object>(System.Text.Json.JsonSerializer.SerializeToNode(skill, Support.ArkSupport.Json)!);
+                    }
+                    var area = call.Args.Text("area");
+                    var skills = Support.ArkSupport.Skills.Where(s => area == null || s.Area == area).ToList();
+                    return Task.FromResult<object>(new
+                    {
+                        lexicon_version = Support.ArkSupport.LexiconVersion, updated = Support.ArkSupport.LexiconUpdated, count = skills.Count,
+                        skills = skills.Select(s => new { id = s.Id, title = s.Title, area = s.Area, side = s.Side, severity = s.Severity, libraries = s.Libraries, looks_like = s.LooksLike })
+                    });
+                }
+            }
+        };
+
         // ---------------------------------------------------------------- accounts
 
         static ArkMcpParams Username(string description = "The account's username.") =>

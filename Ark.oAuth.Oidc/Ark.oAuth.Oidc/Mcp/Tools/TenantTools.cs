@@ -12,7 +12,8 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             "To add people: onboard_user. When somebody cannot sign in: user_diagnose.\n" +
             "Secrets and password links are returned once. Store or hand them over before doing anything else, and do not repeat them in conversation.\n" +
             "Redirect URIs are matched byte for byte: never guess one, ask the application's owner. Tools that take something away ask you to confirm by name; " +
-            "get a person's agreement first.";
+            "get a person's agreement first." +
+            "\nWhen something fails and nobody can say why (a 403 or 500 after signing in, an error page, a refused request): support_diagnose with the exact text and address, before guessing. It knows the issues that are usually mistaken for something else.";
 
         const ArkMcpRole Admin = ArkMcpRole.TenantAdmin;
 
@@ -355,6 +356,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
                 },
                 CommonTools.Audit(Admin)
             });
+            tools.AddRange(CommonTools.SupportTools());
             return tools;
         }
 

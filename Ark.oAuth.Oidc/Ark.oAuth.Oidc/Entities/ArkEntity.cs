@@ -201,6 +201,22 @@ namespace Ark.oAuth
         /// </summary>
         public bool? is_agent { get; set; }
 
+        /// <summary>
+        /// How the answer to a sign-in reaches this client's redirect URI: <c>form_post</c>,
+        /// <c>query</c> or <c>fragment</c>. Empty, which is what every client starts with, leaves
+        /// it to the application: the mode its request names, and <c>query</c> when it names none.
+        ///
+        /// Set, it is the mode of a request that names none, and a request that names another one
+        /// is refused (<c>invalid_request</c>) rather than answered in a mode the operator ruled
+        /// out. The usual reason to set it is a firewall in front of the application that refuses
+        /// the callback URL because it carries <c>iss=https://…</c> (RFC 9207): with
+        /// <c>form_post</c> the same answer arrives in a POST body, and no application has to be
+        /// redeployed for it. <c>iss</c> is never left out. See <see cref="ArkResponseModes"/>.
+        ///
+        /// Null on a save means "not carried", and the stored value stays; an empty string clears it.
+        /// </summary>
+        public string? response_mode { get; set; }
+
         /// <summary>True when this client has somewhere to receive a logout token.</summary>
         [NotMapped]
         public bool SupportsBackChannelLogout => !string.IsNullOrWhiteSpace(backchannel_logout_uri);
@@ -253,6 +269,46 @@ namespace Ark.oAuth
     /// One entry of <see cref="ArkClient.a2a_callers"/>: a client that may call the agent the list
     /// belongs to, what it holds there, and whether it may bring a user along.
     /// </summary>
+    /// <summary>
+    /// The response modes of the authorization endpoint (OAuth 2.0 Multiple Response Type Encoding
+    /// Practices, OAuth 2.0 Form Post Response Mode) and what a client registration may say about them.
+    /// </summary>
+    public static class ArkResponseModes
+    {
+        public const string Query = "query";
+        public const string Fragment = "fragment";
+        public const string FormPost = "form_post";
+
+        public static readonly string[] All = { Query, Fragment, FormPost };
+
+        public static bool IsKnown(string? mode) => mode is Query or Fragment or FormPost;
+
+        /// <summary>
+        /// The mode a client is registered for, or null when its application decides. A value
+        /// this server does not know (a row edited by hand, an import from a later version) reads
+        /// as "the application decides": sign-ins must not stop over it.
+        /// </summary>
+        public static string? Registered(ArkClient? client)
+        {
+            var mode = (client?.response_mode ?? "").Trim().ToLowerInvariant();
+            return IsKnown(mode) ? mode : null;
+        }
+
+        /// <summary>
+        /// What a save may carry: null (not carried), empty (the application decides) or one of the
+        /// three modes. Returns the value to store, or throws naming the three.
+        /// </summary>
+        public static string? ForSave(string? value)
+        {
+            if (value == null) return null;
+            var mode = value.Trim().ToLowerInvariant();
+            if (mode.Length == 0) return "";
+            if (!IsKnown(mode))
+                throw new ApplicationException($"response_mode '{value}' is not one of form_post, query, fragment (or empty, to leave it to the application).");
+            return mode;
+        }
+    }
+
     public class ArkAgentCaller
     {
         /// <summary>The calling agent's client_id, in the same tenant.</summary>

@@ -721,17 +721,14 @@ describe('account switching on a shared browser', () => {
     }
   });
 
-  test('form_post with a SameSite=Lax cookie is refused at startup, since it can never work', () => {
-    assert.throws(
-      () =>
-        arkExpress({
-          authority: idp.issuer,
-          clientId: 'web-app',
-          responseMode: 'form_post',
-          secret: 'a-test-secret-of-sufficient-length'
-        }),
-      /sameSite: 'None'/
-    );
+  test('form_post with a SameSite=Lax cookie starts: the callback relays the cross-site post instead', () => {
+    const auth = arkExpress({
+      authority: idp.issuer,
+      clientId: 'web-app',
+      responseMode: 'form_post',
+      secret: 'a-test-secret-of-sufficient-length'
+    });
+    assert.equal(auth.client.config.responseMode, 'form_post');
   });
 });
 

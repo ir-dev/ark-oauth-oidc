@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeConfig } from '../src/config.js';
+import { checkResponseMode, normalizeConfig } from '../src/config.js';
 import { codeChallengeFor, createCodeVerifier, createPkcePair, createState } from '../src/pkce.js';
 import { localOrDefault } from '../src/access.js';
 import { discoveryUrls } from '../src/discovery.js';
@@ -10,14 +10,27 @@ import { ArkConfigError } from '../src/errors.js';
 const base = { authority: 'https://idp.example.com/my_idp', clientId: 'spa' };
 
 describe('configuration', () => {
-  test('defaults: the Ark callback paths, the four default scopes, query mode, session storage', () => {
+  test('defaults: the Ark callback paths, the four default scopes, no response mode, session storage', () => {
     const c = normalizeConfig(base);
     assert.equal(c.redirectUri, '/signin-oidc');
     assert.equal(c.postLogoutRedirectUri, '/signout-callback-oidc');
     assert.deepEqual([...c.scopes], ['openid', 'profile', 'email', 'offline_access']);
-    assert.equal(c.responseMode, 'query');
+    assert.equal(c.responseMode, null);
     assert.equal(c.storage, 'session');
     assert.equal(c.accountSwitch.requireArkClaims, false);
+  });
+
+  test('responseMode: unset means none is sent; query and fragment are kept; anything else is refused', () => {
+    for (const unset of [undefined, null, '']) assert.equal(normalizeConfig({ ...base, responseMode: unset }).responseMode, null);
+    assert.equal(normalizeConfig({ ...base, responseMode: 'query' }).responseMode, 'query');
+    assert.equal(normalizeConfig({ ...base, responseMode: 'fragment' }).responseMode, 'fragment');
+    assert.throws(() => normalizeConfig({ ...base, responseMode: 'form_post' }), (e) => e instanceof ArkConfigError && /form_post POSTs to a server/.test(e.message));
+    assert.throws(
+      () => normalizeConfig({ ...base, responseMode: 'jwt' }),
+      (e) => e instanceof ArkConfigError && e.message === "ark_oauth_client: 'responseMode' is 'jwt'. A browser app reads the response from its own URL, so use 'query' or 'fragment'."
+    );
+    assert.equal(checkResponseMode(undefined), null);
+    assert.equal(checkResponseMode('fragment'), 'fragment');
   });
 
   test('authServerUrl + tenantId are joined, a trailing slash is dropped', () => {

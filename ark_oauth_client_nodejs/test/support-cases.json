@@ -1,0 +1,732 @@
+{
+  "about": "Observations and the skill each must be matched to first. Every implementation of MATCHING.md runs all of them. `expect` null means nothing may match.",
+  "cases": [
+    {
+      "name": "the callback URL from the address bar, with the status",
+      "text": "https://app.example.com/signin-oidc?code=Cr6W5_2K&state=CfDJ8Kp&iss=https%3A%2F%2Fidp.example.com%2Fark_idp",
+      "status": 403,
+      "expect": "callback-403-firewall-iss"
+    },
+    {
+      "name": "the same, pasted with the page text and no status field",
+      "text": "/signin-oidc?code=abc&state=def&iss=https%3A%2F%2Fidp.example.com%2Fark_idp\n403 - Forbidden: Access is denied.",
+      "expect": "callback-403-firewall-iss"
+    },
+    {
+      "name": "the same on a Python application",
+      "text": "GET /signin-oidc?code=abc&state=def&iss=https://idp.example.com/ark_idp -> 403 Forbidden (nginx)",
+      "library": "python",
+      "expect": "callback-403-firewall-iss"
+    },
+    {
+      "name": "a URL client_id refused in front of the identity server",
+      "text": "https://idp.example.com/ark_idp/oauth2/authorize?client_id=https%3A%2F%2Fclient.example.com%2Fmeta.json&response_type=code  403 - Forbidden: Access is denied.",
+      "library": "server",
+      "expect": "authorize-403-firewall-client-id-url"
+    },
+    {
+      "name": "the registered response mode refuses the one asked for",
+      "text": "error=invalid_request&error_description=this client is registered for response_mode form_post; the request asked for query.",
+      "expect": "response-mode-not-allowed-for-client"
+    },
+    {
+      "name": "a form post that lost its cookie",
+      "text": "POST /signin-oidc 400: this sign-in could not be matched to a request from this browser. It may have expired",
+      "library": "node",
+      "expect": "form-post-callback-without-session"
+    },
+    {
+      "name": "the Node start-up refusal",
+      "text": "ArkConfigError: arkExpress: responseMode 'form_post' needs cookie: { sameSite: 'None', secure: true }.",
+      "library": "node",
+      "expect": "form-post-callback-without-session"
+    },
+    {
+      "name": "a password that works elsewhere",
+      "text": "It says my password is wrong but the same password works on another app",
+      "expect": "user-not-mapped-to-client"
+    },
+    {
+      "name": "the identity server's redirect URI refusal",
+      "text": "invalid_request: redirect_uri does not match a registered value for this client.",
+      "expect": "redirect-uri-not-registered"
+    },
+    {
+      "name": "the same refusal with an http redirect URI on a deployed host",
+      "text": "400 redirect_uri does not match a registered value for this client. redirect_uri=http://portal.example.com/signin-oidc",
+      "expect": "redirect-uri-http-behind-proxy"
+    },
+    {
+      "name": "sign-out return address",
+      "text": "This sign-out return address is not registered for Example App. You are signed out. Error code post_logout_redirect_uri_not_registered",
+      "status": 400,
+      "expect": "post-logout-uri-not-registered"
+    },
+    {
+      "name": "the mixed IdentityModel graph",
+      "text": "InvalidOperationException: Cannot redirect to the authorization endpoint, the configuration may be missing or invalid.",
+      "library": "dotnet",
+      "expect": "identitymodel-mixed-versions"
+    },
+    {
+      "name": "a library filter hides what cannot apply",
+      "text": "InvalidOperationException: Cannot redirect to the authorization endpoint, the configuration may be missing or invalid.",
+      "library": "python",
+      "expect": null
+    },
+    {
+      "name": "nothing known",
+      "text": "the page loaded slowly this morning",
+      "expect": null
+    },
+    {
+      "name": "a status inside a longer number is not that status",
+      "text": "request id 14031 for /signin-oidc?code=a&state=b took 12ms",
+      "expect": null
+    },
+    {
+      "name": "an older client that always names query",
+      "text": "invalid_request: this client is registered for response_mode form_post; the request asked for query. Remove the response mode from the application's settings, or change the client's Sign-in answer.",
+      "library": "python",
+      "expect": "response-mode-not-allowed-for-client"
+    },
+    {
+      "name": "a browser application registered for fragment on an older client",
+      "text": "error=invalid_request&error_description=this client is registered for response_mode fragment; the request asked for query.",
+      "library": "browser",
+      "expect": "response-mode-not-allowed-for-client"
+    },
+    {
+      "name": "the firewall in front of an application that runs only in the browser",
+      "text": "GET /signin-oidc?code=abc&state=xyz&iss=https%3A%2F%2Fidp.example.com%2Ftenant1 answers 403 Forbidden before the page loads",
+      "library": "browser",
+      "expect": "callback-403-firewall-iss"
+    },
+    {
+      "name": "the application's no-access page names another person",
+      "text": "You are signed in as user@example.com, and that account does not have access to Billing.",
+      "library": "dotnet",
+      "expect": "sso-wrong-account-shared-browser"
+    },
+    {
+      "name": "the identity server sets the wrong session aside",
+      "text": "You are signed in as user@example.com, who does not have access to Billing.",
+      "library": "server",
+      "expect": "sso-wrong-account-shared-browser"
+    },
+    {
+      "name": "authority without the tenant",
+      "text": "ArkConfigError: the provider at https://idp.example.com/.well-known/openid-configuration identifies itself as 'https://idp.example.com/ark_idp', but this client is configured for 'https://idp.example.com'.",
+      "library": "python",
+      "expect": "issuer-mismatch-authority"
+    },
+    {
+      "name": "a plain http authority on a named host",
+      "text": "ArkConfigError: ark_oauth_client: 'authority' is http://idp.test.example.com/ark_idp, which is plain http. Tokens would cross the network in the clear.",
+      "library": "node",
+      "expect": "authority-plain-http"
+    },
+    {
+      "name": "an untrusted development certificate",
+      "text": "ssl.SSLCertVerificationError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate",
+      "library": "python",
+      "expect": "provider-unreachable-or-untrusted-certificate"
+    },
+    {
+      "name": "a token from the future",
+      "text": "ArkTokenError: the token was issued in the future, at 2026-12-06T10:15:00.000Z.",
+      "library": "node",
+      "expect": "token-clock-skew"
+    },
+    {
+      "name": "no PKCE challenge",
+      "text": "error=invalid_request&error_description=code_challenge is required (PKCE).",
+      "expect": "pkce-code-challenge-missing"
+    },
+    {
+      "name": "the account switch that never returns",
+      "text": "Switch account: the user signs in, clicks Allow on the consent page, and gets the sign-in again. prompt=login is in the URL.",
+      "library": "server",
+      "expect": "consent-loop-on-account-switch"
+    },
+    {
+      "name": "a silent sign-in with nobody signed in",
+      "text": "https://app.example.com/callback?error=login_required&error_description=the+user+is+not+signed+in.&state=abc",
+      "expect": "login-required-prompt-none"
+    },
+    {
+      "name": "a request object",
+      "text": "https://app.example.com/cb?error=request_not_supported&state=xyz",
+      "library": "server",
+      "expect": "request-object-not-supported"
+    },
+    {
+      "name": "a browser application and a tenant that requires PAR",
+      "text": "ArkConfigError: the tenant requires pushed authorization requests, which a browser app cannot make",
+      "library": "browser",
+      "expect": "pushed-authorization-not-possible"
+    },
+    {
+      "name": "a controller action on the callback path",
+      "text": "after login GET /signin-oidc returns 404 Not Found from my own controller",
+      "library": "dotnet",
+      "expect": "callback-route-shadowed"
+    },
+    {
+      "name": "a single-page application without a callback route",
+      "text": "after sign-in the callback page says Not Found in my React app",
+      "library": "browser",
+      "expect": "browser-callback-route-missing"
+    },
+    {
+      "name": "the lockout message",
+      "text": "Too many failed attempts. Try again in 15 minutes.",
+      "expect": "account-locked-out"
+    },
+    {
+      "name": "a deactivated account at refresh",
+      "text": "invalid_grant: the account this refresh token belongs to has been deactivated.",
+      "expect": "account-or-client-deactivated"
+    },
+    {
+      "name": "a sign-in that outlived the process",
+      "text": "400 this sign-in could not be matched to a request from this browser. It may have expired",
+      "library": "python",
+      "expect": "sign-in-state-lost-memory-store"
+    },
+    {
+      "name": "the browser client's CORS hint",
+      "text": "ArkNetworkError: POST https://idp.example.com/ark_idp/oauth2/token failed: Failed to fetch. In a browser this is most often CORS: the provider must list this app's origin (https://app.example.com) in ark_oauth_server:Oidc:CorsOrigins",
+      "library": "browser",
+      "expect": "cors-origin-not-listed"
+    },
+    {
+      "name": "the framework's access-denied path",
+      "text": "GET /Account/AccessDenied?ReturnUrl=%2Fbilling 404",
+      "library": "dotnet",
+      "expect": "access-denied-path-404"
+    },
+    {
+      "name": "everybody asked to sign in after the upgrade",
+      "text": "We deployed 2.2.0 last night and this morning all our users had to sign in again",
+      "expect": "everyone-signs-in-once-after-2-2-0"
+    },
+    {
+      "name": "a client registered in another tenant",
+      "text": "invalid_request: unknown client_id.",
+      "expect": "unknown-client-id"
+    },
+    {
+      "name": "sign-out that the next sign-in undoes",
+      "text": "I click sign out, but when I click sign in it signs me back in without asking for a password",
+      "library": "dotnet",
+      "expect": "sign-out-local-only-silent-next-sign-in"
+    },
+    {
+      "name": "a hint signed by a retired key",
+      "text": "We couldn't verify that sign-out request. Error code invalid_id_token_hint",
+      "status": 400,
+      "expect": "logout-id-token-hint-invalid"
+    },
+    {
+      "name": "sign-out with a return address and nothing else",
+      "text": "We couldn't verify that sign-out request. Error code client_id_required",
+      "library": "dotnet",
+      "expect": "logout-client-id-required"
+    },
+    {
+      "name": "the console stays signed in",
+      "text": "After Sign out in the admin console I am still signed in when I open it again",
+      "library": "server",
+      "expect": "console-sign-out-leaves-host-cookie"
+    },
+    {
+      "name": "a guard that signs back in",
+      "text": "signoutRedirect() from a page inside <RequireArk> comes back signed in",
+      "library": "browser",
+      "expect": "browser-sign-out-returns-signed-in"
+    },
+    {
+      "name": "a retired refresh token",
+      "text": "invalid_grant: refresh token has already been used; the token family has been revoked.",
+      "expect": "refresh-token-replayed-family-revoked"
+    },
+    {
+      "name": "no refresh token in the answer",
+      "text": "The token response has no refresh_token and users have to sign in again every few minutes",
+      "expect": "no-refresh-token-offline-access"
+    },
+    {
+      "name": "an API that fails some minutes in",
+      "text": "The orders API returns 401 after a while; it works again once I sign in",
+      "library": "python",
+      "expect": "access-token-cached-stale"
+    },
+    {
+      "name": "post against a client registered for basic",
+      "text": "invalid_client: client is registered for client_secret_basic.",
+      "library": "rust",
+      "expect": "client-auth-method-mismatch"
+    },
+    {
+      "name": "the helper class against a basic client",
+      "text": "ArkClientCredentials request_token: succeeded False, invalid_client, client is registered for client_secret_basic.",
+      "library": "python",
+      "expect": "client-credentials-helper-always-post"
+    },
+    {
+      "name": "an ID token sent to an API",
+      "text": "ArkTokenError: expected a token of type 'at+jwt' but the header declares 'JWT'.",
+      "library": "python",
+      "expect": "api-rejects-token-type-at-jwt"
+    },
+    {
+      "name": "a token for another audience",
+      "text": "ArkTokenError: the token is addressed to 'agent-b', not to 'https://idp.example.com/ark_idp'.",
+      "library": "node",
+      "expect": "api-rejects-token-audience"
+    },
+    {
+      "name": "an unknown key id",
+      "text": "ArkTokenError: no key with kid 'k-2026-12' is published at https://idp.example.com/ark_idp/.well-known/jwks.json",
+      "library": "python",
+      "expect": "signing-key-kid-unknown-or-reused"
+    },
+    {
+      "name": "a reused key id after an import",
+      "text": "SecurityTokenSignatureKeyNotFoundException IDX10511: Signature validation failed. Keys tried",
+      "library": "dotnet",
+      "expect": "signing-key-kid-unknown-or-reused"
+    },
+    {
+      "name": "a token that outlives its session",
+      "text": "The access token still works after logout for a few minutes. Is revocation broken?",
+      "expect": "access-token-valid-after-session-end"
+    },
+    {
+      "name": "a date that became a number",
+      "text": "JsonException: The JSON value could not be converted to System.DateTime. Path: $.updated_at",
+      "library": "dotnet",
+      "expect": "updated-at-is-a-number"
+    },
+    {
+      "name": "a scope outside the whitelist",
+      "text": "error=invalid_scope&error_description=scope 'reports.read' is not allowed for this client.",
+      "expect": "scope-not-allowed-for-client"
+    },
+    {
+      "name": "provisioning without a default password",
+      "text": "409 {\"error\":true,\"code\":\"default_password_unset\",\"msg\":\"ark_oauth_server:DefaultPw is not set (or is still a <<placeholder>>), so a new account has no password to start on.\"}",
+      "library": "server",
+      "expect": "default-password-unset-or-placeholder"
+    },
+    {
+      "name": "the machine client after a database reset",
+      "text": "Could not obtain an initial access token for ark_idp_machine: invalid_client, client authentication failed.",
+      "library": "server",
+      "expect": "machine-client-has-no-secret"
+    },
+    {
+      "name": "a question about the 2.4.9 advisory",
+      "text": "The 2.4.9 notes say security, upgrade promptly. We cannot upgrade this week: what about the machine client?",
+      "library": "server",
+      "expect": "secretless-client-accepted-before-2-4-9"
+    },
+    {
+      "name": "a console user who is not the operator",
+      "text": "403 forbidden: the management API is restricted to the administrator account. Another console user needs the 'admin' claim",
+      "library": "server",
+      "expect": "management-api-refused"
+    },
+    {
+      "name": "registration switched off",
+      "text": "ArkOAuthError registration_not_supported: the provider does not advertise a registration_endpoint",
+      "library": "python",
+      "expect": "dynamic-registration-off"
+    },
+    {
+      "name": "provisioning the same application twice",
+      "text": "409 client_exists: an application named 'Billing' (client_id 'billing') is already registered in tenant 'ark_idp'.",
+      "library": "server",
+      "expect": "provisioning-client-exists"
+    },
+    {
+      "name": "no code in the log under IIS",
+      "text": "The setup page asks for a setup code but there is no setup code in the log stream. The app runs on IIS.",
+      "library": "server",
+      "expect": "setup-code-not-in-log"
+    },
+    {
+      "name": "setup again after a redeploy",
+      "text": "Every time we redeploy the container the setup page comes back and settings.json is gone",
+      "library": "server",
+      "expect": "setup-returns-after-restart-data-path"
+    },
+    {
+      "name": "a code from another instance",
+      "text": "403 invalid_setup_code: That setup code is not the one in the server log.",
+      "library": "server",
+      "expect": "setup-code-refused-several-instances"
+    },
+    {
+      "name": "a read-only data directory",
+      "text": "cannot_write: The settings could not be written to /app/ark-idp-data/settings.json: Access to the path is denied.",
+      "library": "server",
+      "expect": "data-path-not-writable"
+    },
+    {
+      "name": "a suspended load test",
+      "text": "loadgen reports a 70 second stall in the middle of the run, the IdP log shows nothing",
+      "library": "server",
+      "expect": "load-test-stall-sleeping-laptop"
+    },
+    {
+      "name": "an unconfigured server",
+      "text": "503 {\"error\":\"setup_required\",\"msg\":\"This identity provider has not been set up yet. Open https://idp.example.com/ark-idp/setup in a browser to set it up.\"}",
+      "library": "server",
+      "expect": "server-unconfigured-setup-required"
+    },
+    {
+      "name": "a configured server that lost its file",
+      "text": "503 {\"error\":\"configuration_unavailable\",\"msg\":\"This identity provider cannot read its configuration. The reason is in its log.\"}",
+      "library": "server",
+      "expect": "configuration-unavailable"
+    },
+    {
+      "name": "a setup link on a server without a key",
+      "text": "This server does not accept setup links. Ask whoever runs it for the setup code from its log.",
+      "status": 404,
+      "library": "server",
+      "expect": "setup-link-refused"
+    },
+    {
+      "name": "no administrator password",
+      "text": "ApplicationException: no password is configured for the administrator account 'admin', so the database cannot be seeded. Set 'ark_oauth_server:AdminUser:Password'",
+      "library": "server",
+      "expect": "administrator-password-not-configured"
+    },
+    {
+      "name": "a changed tenant id",
+      "text": "ark_oauth_server:TenantId is 'acme', but this database has no tenant of that name",
+      "library": "server",
+      "expect": "tenant-not-in-database"
+    },
+    {
+      "name": "a setting that does not take",
+      "text": "I changed BaseUrl in appsettings.Production.json but the server still uses the old one from ark-idp-data/settings.json",
+      "library": "server",
+      "expect": "settings-file-precedence"
+    },
+    {
+      "name": "the activation mail that never arrives",
+      "text": "audit error user_activation_email: activation email could not be built or sent; account still created",
+      "library": "server",
+      "expect": "activation-email-template-missing"
+    },
+    {
+      "name": "the keys file",
+      "text": "What is ark-idp-acme-keys.json in the data directory, and is it safe to leave it there?",
+      "library": "server",
+      "expect": "keys-file-left-in-data-directory"
+    },
+    {
+      "name": "a form drawn by one instance and posted to another",
+      "text": "Since we scaled out to a second instance the sign-in form sometimes answers 400 with an empty page",
+      "library": "server",
+      "expect": "second-instance-key-ring-400"
+    },
+    {
+      "name": "the key ring line on a new database",
+      "text": "fail: Microsoft.AspNetCore.DataProtection.KeyManagement.KeyRingProvider[48] An error occurred while reading the key ring.",
+      "library": "server",
+      "expect": "key-ring-read-error-first-start"
+    },
+    {
+      "name": "a column from a later package",
+      "text": "Npgsql.PostgresException: 42703: column c.backchannel_logout_session_required does not exist",
+      "library": "server",
+      "expect": "schema-missing-column-old-package"
+    },
+    {
+      "name": "a database that was created beforehand",
+      "text": "23503: insert or update on table \"clients\" violates foreign key constraint \"FK_clients_tenants_tenant_id\"",
+      "library": "server",
+      "expect": "database-never-seeded-23503"
+    },
+    {
+      "name": "an account that may not create in public",
+      "text": "Npgsql.PostgresException (0x80004005): 42501: permission denied for schema public",
+      "library": "server",
+      "expect": "postgres-permission-denied-42501"
+    },
+    {
+      "name": "the provider that was never wired",
+      "text": "\"Provider\": \"sqlserver\" and the first request throws InvalidOperationException: No database provider has been configured for this DbContext.",
+      "library": "server",
+      "expect": "sqlserver-provider-not-supported"
+    },
+    {
+      "name": "a missing data folder",
+      "text": "Microsoft.Data.Sqlite.SqliteException: SQLite Error 14: 'unable to open database file'.",
+      "library": "server",
+      "expect": "sqlite-directory-missing"
+    },
+    {
+      "name": "an unmarked date on PostgreSQL",
+      "text": "System.ArgumentException: Cannot write DateTime with Kind=Unspecified to PostgreSQL type 'timestamp with time zone', only UTC is supported.",
+      "library": "server",
+      "expect": "postgres-datetime-not-utc"
+    },
+    {
+      "name": "an index the account may not create",
+      "text": "Ark IdP: index not created - IX_users_email_lower: 42501 must be owner of table users",
+      "library": "server",
+      "expect": "index-not-created"
+    },
+    {
+      "name": "the migrations history probe",
+      "text": "fail: Microsoft.EntityFrameworkCore.Database.Command[20102] Failed executing DbCommand SELECT \"MigrationId\", \"ProductVersion\" FROM \"__EFMigrationsHistory\"",
+      "library": "server",
+      "expect": "efmigrationshistory-probe-fail-line"
+    },
+    {
+      "name": "the busy message",
+      "text": "The server is busy signing other people in. Please try again in a moment.",
+      "expect": "sign-in-busy-password-hash-queue"
+    },
+    {
+      "name": "a removed redirect URI that still works",
+      "text": "I removed a redirect URI in the console but another instance still accepted it for about 30 seconds",
+      "library": "server",
+      "expect": "client-change-delayed-other-instances"
+    },
+    {
+      "name": "scans on a large users table",
+      "text": "Sign-in takes seconds with 30,000 accounts and Postgres shows a seq scan on users",
+      "library": "server",
+      "expect": "sign-in-slow-large-user-table"
+    },
+    {
+      "name": "an agent nobody listed",
+      "text": "{\"error\":\"invalid_target\",\"error_description\":\"'agent-b' is not an agent this client may call. The target client lists its callers (a2a_callers).\"}",
+      "expect": "a2a-caller-not-listed"
+    },
+    {
+      "name": "an audience parameter after the upgrade",
+      "text": "our client_credentials request with audience=orders-api now fails with invalid_target",
+      "expect": "a2a-caller-not-listed"
+    },
+    {
+      "name": "listed, without may act for users",
+      "text": "invalid_target: this client may call 'agent-b' as itself, but not on behalf of a user (delegate_users is off for it there).",
+      "expect": "a2a-delegation-refused"
+    },
+    {
+      "name": "a user without a mapping to the target",
+      "text": "invalid_target: the user subject_token belongs to has no access to 'agent-b'.",
+      "expect": "a2a-delegation-refused"
+    },
+    {
+      "name": "somebody else's token",
+      "text": "invalid_grant: subject_token was neither issued to this client nor addressed to it.",
+      "expect": "a2a-subject-token-not-exchangeable"
+    },
+    {
+      "name": "a delegated token at an API with no audience",
+      "text": "ArkTokenError: the token was issued to an agent (it carries `act`) and this API was given no audience to check it against. Set `audience`, or verify it as an agent.",
+      "library": "python",
+      "expect": "agent-token-at-ordinary-api"
+    },
+    {
+      "name": "an exchange from a public client",
+      "text": "invalid_client: token exchange requires client authentication.",
+      "expect": "public-client-cannot-be-agent"
+    },
+    {
+      "name": "the agent on a limited model",
+      "text": "Ark Pilot with generic_llm keeps asking me the same question twice and some turns take a minute",
+      "library": "server",
+      "expect": "ark-pilot-answers-cut-off"
+    },
+    {
+      "name": "an ordinary token at an endpoint",
+      "text": "401 the token is not addressed to this endpoint. Request one with resource=https://id.example.com/acme/mcp.",
+      "library": "server",
+      "expect": "mcp-token-not-addressed-to-endpoint"
+    },
+    {
+      "name": "a read token on a tool that writes",
+      "text": "'client_update' changes something and needs the scope mcp.manage.",
+      "status": 403,
+      "library": "server",
+      "expect": "mcp-insufficient-scope"
+    },
+    {
+      "name": "an administrator without the claim",
+      "text": "tools/call user_create returned not_permitted although I am signed in as the administrator",
+      "library": "server",
+      "expect": "mcp-not-permitted-missing-admin-claim"
+    },
+    {
+      "name": "the TypeScript provider",
+      "text": "ClientCredentialsProvider from the MCP TypeScript SDK fails: invalid_client client is registered for client_secret_post.",
+      "library": "server",
+      "expect": "mcp-sdk-client-secret-basic-vs-post"
+    },
+    {
+      "name": "a client without the scope",
+      "text": "error=invalid_scope when the MCP client signs me in; it asked for mcp.read",
+      "library": "server",
+      "expect": "mcp-invalid-scope-client-not-registered"
+    },
+    {
+      "name": "an endpoint opened in a browser",
+      "text": "GET https://id.example.com/acme/mcp shows an empty page",
+      "status": 405,
+      "library": "server",
+      "expect": "mcp-endpoint-405-in-browser"
+    },
+    {
+      "name": "a wrong setup code over MCP",
+      "text": "that is not the setup code in the server's log.",
+      "status": 401,
+      "library": "server",
+      "expect": "mcp-setup-endpoint-401"
+    },
+    {
+      "name": "the setup endpoint after the install",
+      "text": "POST /ark-idp/mcp answered 401 Unauthorized, it worked yesterday during setup",
+      "library": "server",
+      "expect": "mcp-setup-endpoint-401"
+    },
+    {
+      "name": "a draft that changed after its review",
+      "text": "setup_complete: not_reviewed",
+      "library": "server",
+      "expect": "mcp-setup-not-reviewed"
+    },
+    {
+      "name": "another tenant's endpoint",
+      "text": "invalid_target: 'https://id.example.com/other/mcp' is not a resource this issuer issues tokens for.",
+      "library": "server",
+      "expect": "mcp-resource-not-issuable"
+    },
+    {
+      "name": "an editor that signs the person in itself",
+      "text": "The editor sends resource=https://mcp.example.com/mcp on sign-in but the token aud is the tenant and our MCP server rejects it; is resource ignored?",
+      "library": "server",
+      "expect": "resource-ignored-on-browser-sign-in"
+    },
+    {
+      "name": "a host without the module",
+      "text": "GET /acme/admin/webhooks returns 404 and there is no Webhooks link",
+      "library": "server",
+      "expect": "webhooks-module-not-registered"
+    },
+    {
+      "name": "an endpoint that failed fifteen times",
+      "text": "dead letter reason: endpoint_disabled",
+      "library": "server",
+      "expect": "webhook-endpoint-disabled"
+    },
+    {
+      "name": "a refusal that is final",
+      "text": "dead letter reason non_retryable, attempt count 1, last answer 401",
+      "library": "server",
+      "expect": "webhook-dead-letter-not-retried"
+    },
+    {
+      "name": "a test that is redirected",
+      "text": "Send test on the webhook endpoint answers 308",
+      "library": "server",
+      "expect": "webhook-dead-letter-not-retried"
+    },
+    {
+      "name": "an http receiver",
+      "text": "plain http is allowed only to localhost unless ark_oauth_server:Webhooks:AllowInsecureHttp is true.",
+      "library": "server",
+      "expect": "webhook-url-plain-http-refused"
+    },
+    {
+      "name": "a body parsed before the check",
+      "text": "our receiver says the webhook signature does not match",
+      "library": "server",
+      "expect": "webhook-signature-does-not-verify"
+    },
+    {
+      "name": "a subscription that misses the event",
+      "text": "The webhook test arrives but real events never do",
+      "library": "server",
+      "expect": "webhook-test-arrives-events-do-not"
+    },
+    {
+      "name": "at least once",
+      "text": "we receive the same webhook event twice",
+      "library": "server",
+      "expect": "webhook-delivered-twice-or-out-of-order"
+    },
+    {
+      "name": "a database with only the module's tables",
+      "text": "SQLite Error 1: 'no such table: clients'.",
+      "status": 500,
+      "library": "server",
+      "expect": "webhooks-only-schema-fresh-database"
+    },
+    {
+      "name": "the old npm name",
+      "text": "npm warn deprecated ark-oauth-client@2.1.8",
+      "library": "node",
+      "expect": "node-package-renamed"
+    },
+    {
+      "name": "a net9.0 application",
+      "text": "error NU1202: Package Ark.oAuth.Client 2.3.0 is not compatible with net9.0 (.NETCoreApp,Version=v9.0).",
+      "library": "dotnet",
+      "expect": "dotnet-target-framework-net10"
+    },
+    {
+      "name": "a literal that was not raised",
+      "text": "pip says 2.0.14 but ark_oauth_client.__version__ prints 2.0.11",
+      "library": "python",
+      "expect": "python-version-literal-drift"
+    },
+    {
+      "name": "a deps file from before the agent",
+      "text": "System.IO.FileNotFoundException: Could not load file or assembly 'Ark.Agents.TenantOnboarding, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null'.",
+      "library": "server",
+      "expect": "agent-assembly-missing-stale-deps-json"
+    },
+    {
+      "name": "a pasted key",
+      "text": "\"ark_oauth_client\": { \"UseLegacyFlow\": true, \"RsaPublic\": \"...\" }",
+      "library": "dotnet",
+      "expect": "legacy-v1-client-configuration"
+    },
+    {
+      "name": "a key that was never set",
+      "text": "warn: Ark IdP audit trail is not being sent: no API key (ark_oauth_server:Watch:ApiKey).",
+      "library": "server",
+      "expect": "watch-audit-trail-not-sent"
+    },
+    {
+      "name": "a node on a full disk",
+      "text": "the Watch node answers Too Many Requests to the test",
+      "status": 429,
+      "library": "server",
+      "expect": "watch-node-429-disk-limits"
+    },
+    {
+      "name": "a pinned audit trail",
+      "text": "{\"error\":true,\"code\":\"console_changes_off\",\"msg\":\"The audit trail is pinned to configuration (ark_oauth_server:Watch:AllowConsoleChanges is false), so it cannot be changed here.\"}",
+      "status": 403,
+      "library": "server",
+      "expect": "watch-console-destination-replaces-configuration"
+    },
+    {
+      "name": "a setting that is not read",
+      "text": "I changed the Watch endpoint in the environment variable and events still go to the old destination",
+      "library": "server",
+      "expect": "watch-console-destination-replaces-configuration"
+    }
+  ]
+}

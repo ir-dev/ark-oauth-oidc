@@ -1,4 +1,4 @@
-import { DEFAULT_POST_LOGOUT_PATH, normalizeConfig } from './config.js';
+import { DEFAULT_POST_LOGOUT_PATH, checkResponseMode, normalizeConfig } from './config.js';
 import { MetadataResolver } from './discovery.js';
 import { JwksCache } from './jwks.js';
 import { TokenSet } from './tokens.js';
@@ -11,6 +11,7 @@ import { keysWithPrefix, readJson, remove, resolveStorage, writeJson } from './s
 import { withLock } from './lock.js';
 import { openPopupWindow, popupChannelName, relayToOpener, waitForPopupCallback } from './popup.js';
 import { ArkAccessDeniedReasons, describeDenial, evaluateAccess, localOrDefault } from './access.js';
+import { attachSupport } from './support/hint.js';
 import {
   ArkCallbackError,
   ArkConfigError,
@@ -309,7 +310,10 @@ export class ArkBrowserClient {
     const nonce = scopes.includes('openid') ? createNonce() : null;
     const prompt = options.prompt ?? config.prompt;
     const acrValues = options.acrValues ?? config.acrValues;
-    const responseMode = options.responseMode ?? config.responseMode;
+    // Null unless the app asked for one: the provider then answers in the mode registered for this
+    // client, and in the query string where none is. A mode asked for here is checked like the
+    // setting, so a form_post that no single-page app could receive never leaves the page.
+    const responseMode = options.responseMode === undefined ? config.responseMode : checkResponseMode(options.responseMode);
 
     // Extra parameters go first so they can add to the request but never replace what its security
     // rests on: an `extra` carrying its own state or code_challenge would detach the response from
@@ -324,7 +328,7 @@ export class ArkBrowserClient {
       state,
       code_challenge: codeChallenge,
       code_challenge_method: codeChallengeMethod,
-      response_mode: responseMode,
+      ...(responseMode ? { response_mode: responseMode } : {}),
       ...(nonce ? { nonce } : {}),
       ...(prompt ? { prompt } : {}),
       ...(options.loginHint ? { login_hint: options.loginHint } : {}),
@@ -377,6 +381,7 @@ export class ArkBrowserClient {
     // Synchronously, before anything is awaited: see popup.js.
     const popup = options.popupWindow ?? openPopupWindow(win, this.#config.popup);
     let waiter = null;
+    let answered = false;
     try {
       this.#ensureReady();
       const { url, transaction } = await this.createAuthorizationUrl(options);
@@ -387,11 +392,15 @@ export class ArkBrowserClient {
       });
       popup.location.href = url;
       const responseUrl = await waiter.promise;
+      answered = true;
       const params = this.#responseParams(new URL(responseUrl), transaction.responseMode);
       if (params.error) throw this.#authorizationError(params);
       return await this.#completeSignin(params, transaction);
     } catch (error) {
       waiter?.cancel(error);
+      // A failed callback gets the support hint, as after a redirect. A popup that was blocked or
+      // closed is not one: there was no answer to look up.
+      if (answered) await attachSupport(error);
       this.#publish({ error: error instanceof ArkError ? error : new ArkError(String(error?.message ?? error)) });
       this.#emit('error', error);
       throw error;
@@ -422,6 +431,15 @@ export class ArkBrowserClient {
    * @returns {Promise<{ returnTo: string, user: object|null, denied: boolean, relayed?: boolean }>}
    */
   async handleRedirectCallback(url) {
+    try {
+      return await this.#finishRedirectCallback(url);
+    } catch (error) {
+      // The same error, with `support` set when the lexicon knows this failure for certain.
+      throw await attachSupport(error);
+    }
+  }
+
+  async #finishRedirectCallback(url) {
     const win = this.#requireWindow();
     this.#ensureReady();
     const href = String(url ?? win.location.href);
@@ -902,7 +920,8 @@ export class ArkBrowserClient {
       webCrypto: Boolean(globalThis.crypto?.subtle),
       storage: (this.#ensureReady(), this.#storageKind),
       scopes: [...config.scopes],
-      responseMode: config.responseMode,
+      // Unset, no response_mode is sent and the client's registration at the provider decides.
+      responseMode: config.responseMode ?? 'provider decides',
       redirectUri: win ? this.#resolve(config.redirectUri) : config.redirectUri,
       postLogoutRedirectUri: config.postLogoutRedirectUri && win ? this.#resolve(config.postLogoutRedirectUri) : config.postLogoutRedirectUri,
       adminConsoleUrl: `${config.authority}/admin`,
@@ -987,7 +1006,7 @@ export class ArkBrowserClient {
       report.problems.push("The tenant does not list the 'none' token endpoint auth method, which a browser (public) client needs.");
     }
     const modes = metadata.response_modes_supported ?? [];
-    if (modes.length && !modes.includes(config.responseMode)) {
+    if (config.responseMode && modes.length && !modes.includes(config.responseMode)) {
       report.problems.push(`The tenant does not support response_mode '${config.responseMode}' (it lists ${modes.join(', ')}).`);
     }
     if (config.scopes.includes('offline_access') && !(metadata.grant_types_supported ?? ['refresh_token']).includes('refresh_token')) {
@@ -1290,7 +1309,12 @@ export class ArkBrowserClient {
     return new URL(value, this.#requireWindow().location.origin).toString();
   }
 
-  /** The response parameters, from the query or the fragment depending on the response mode. */
+  /**
+   * The response parameters, wherever they arrived. With no response mode set, the provider chose:
+   * the query string is read first and the fragment second. A mode the app asked for is read first,
+   * and the other one still counts, because the transaction that knows the mode of this particular
+   * sign-in is found by the `state` being read here.
+   */
   #responseParams(url, responseMode = this.#config.responseMode) {
     const fromQuery = url.searchParams;
     const fromHash = new URLSearchParams(url.hash.startsWith('#') ? url.hash.slice(1) : url.hash);

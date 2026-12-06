@@ -52,6 +52,77 @@ The test stub now answers as the provider does: `updated_at` as a number, and RP
 that redirects only to an address registered byte for byte, on a verified hint (any age) or after
 confirmation, with a 400 page otherwise.
 
+### The response mode, and a sign-in callback behind a firewall
+
+A firewall in front of an application can answer the sign-in callback
+`/signin-oidc?code=…&state=…&iss=https://…` with its own 403: `iss` (RFC 9207) is a link to another
+host, and ModSecurity's "Off-Domain Reference/Link" rule (OWASP CRS 931130) reads that as an attack.
+The way past it is `response_mode=form_post`. From this release the provider's operator can set it
+per client in the console ("Sign-in answer"), and an application on this version needs no change
+and no redeploy for that to work:
+
+- **`response_mode` is no longer sent unless the application sets it.** The default was `query`; it
+  is now unset, and the request names no response mode. The provider then answers in the mode
+  registered for the client, and in `query` where none is registered, which is every provider
+  before this release: nothing changes against an older server. An application that sets
+  `response_mode` keeps sending exactly that. `ArkConfig.response_mode` is `None` where it was
+  `"query"`; code of yours that reads it has to allow for that. The value is trimmed and
+  lower-cased, and an unknown one still raises `ArkConfigError` with the same message.
+- **`add_ark_oidc_client` honours `response_mode`**, as a keyword argument and as a key of the
+  `ark_oauth_client` section in any spelling (`ResponseMode`, as in the .NET client). It used to
+  drop it without a word, while `ark_flask` and `ArkFlask` honoured the keyword. A mistyped value
+  now stops start-up.
+- **The callback accepts a POST and relays it once.** It always read a form post, but could not
+  complete one: the provider's page posts from another site, a browser sends no `SameSite=Lax`
+  cookie with that, and the sign-in in progress is found through the session cookie. A POST to the
+  callback that carries no session cookie is now answered with a small page that posts the same
+  values again from the application's own origin, where the cookie comes with it. Every check
+  (`state`, `iss`, the nonce, PKCE, `max_age`) is made on the second POST. The cookie stays
+  `SameSite=Lax`; with `cookie_samesite="None"` the cookie arrives on the first POST and nothing is
+  relayed. The page carries only `code`, `state`, `iss`, `error`, `error_description`, `error_uri`
+  and `session_state`, HTML-escaped, and posts to the callback's own path; it is served with
+  `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and a Content-Security-Policy that
+  allows its one script by hash. A body marked as relayed is never relayed again, a value over 4096
+  characters is not relayed, and a callback body over 64 KB is not read. For a callback written by
+  hand: `ArkCallbackRelay`.
+- **A provider that refuses the mode says so in the failure.** A request that names a mode other
+  than the registered one comes back as `invalid_request`, "this client is registered for
+  response_mode form_post; the request asked for query.", and that is the text of the failed
+  sign-in, as for any other error from the provider.
+- **The set-up report shows the response mode**: `auth.setup_model().response_mode` and
+  `client.check_setup()["response_mode"]` are `provider decides` when none is set, and an
+  unsupported mode is raised (`unsupported_response_mode`, and a line in `problems`) only when the
+  application names one. New: `ArkAuthConfig.response_mode`, `ArkSetupProbe.probe(response_mode=…)`.
+
+What an application of yours may notice: a cross-site guard of its own that compares `Origin` on
+`/signin-oidc` has to let the relayed POST through (it carries `Origin: null` and
+`Sec-Fetch-Site: same-origin`); and an authorization URL that used to end in `response_mode=query`
+no longer does.
+
+### Ark Support: `ark_oauth_client.support` and the `ark-doctor` command
+
+New. The package ships the Ark Support lexicon, the known issues of the identity server and its
+client libraries, each with how to recognise it, confirm it and fix it, and the matcher over it.
+The same lexicon and the same rules are in the server and in every client library, so the same text
+gets the same answer in each. No network, no model.
+
+- `support.diagnose(text, status=None, library=None, max=5)`, `support.format_report(report,
+  library=None)`, `support.skills()`, `support.skill(id)`, `support.lexicon_version()`.
+- `ark-doctor "<what you saw>" [--status N] [--library L] [--json]`, `ark-doctor --list`,
+  `ark-doctor --skill <id>`; also `python -m ark_oauth_client.support`. Exit code 0 when something
+  was found, 1 when not, 2 for a usage error.
+- `ark-doctor probe-callback <redirect_uri> <issuer>` and `support.probe_callback(…)`: two GETs to
+  the callback address, with `iss` as a link and without, to tell whether a firewall refuses the
+  callback. Nothing is signed in or changed.
+- **Hints.** When a sign-in callback or a discovery lookup fails with something the lexicon knows
+  for certain, one warning is logged (`ark-support: <id>: <title>. Run: ark-doctor --skill <id>`)
+  and the match is on the error as `error.support` (`None` otherwise; new on every `ArkError`). No
+  error type, message, status code or redirect changes.
+
+The test stub registers a response mode per client (it answers a request that names none and
+refuses one that names another) and answers `form_post` with a page that posts to the redirect URI.
+The authorization response in the query string is now percent-encoded, as the server sends it.
+
 ## 2.4.9
 
 Security fixes. No API is removed or renamed and nothing has to be configured, but some requests that

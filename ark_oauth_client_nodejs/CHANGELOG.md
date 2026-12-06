@@ -2,10 +2,67 @@
 
 ## Next release
 
-No change to this package. It is released with the provider's OpenID Connect conformance fixes
-(`Ark.oAuth.Oidc`, same version) and was tested against them, this version and 2.4.9 alike, end to end:
-sign-in, refresh, UserInfo, sign-out with the ID token and with `client_id` only, and the
-`prompt=login` account switch. What an application can see:
+**The sign-in answer can arrive in a form post, and the provider's operator can decide that.** A
+firewall in front of an application can refuse the callback
+`/signin-oidc?code=…&state=…&iss=https://idp…` with its own 403: `iss` (RFC 9207) is a link to
+another host, and ModSecurity's "Off-Domain Reference/Link" rule (OWASP CRS 931130) reads that as
+remote file inclusion. The fix is `response_mode=form_post`, and from this release it needs no
+redeploy: the operator sets the client's *Sign-in answer* to *Form post* in the provider's console.
+See "Behind a web application firewall" in the README.
+
+- **`responseMode` is unset by default, and unset sends no `response_mode`.** It used to default to
+  `query` and send it. The provider now uses the mode registered for the client, and `query` where
+  none is registered, which is every provider before this release, so nothing changes against an
+  older server. An application that sets `responseMode` (`query`, `fragment` or `form_post`) sends
+  exactly that, as before. `config.responseMode` is `null` when unset; code of yours that read
+  `'query'` there has to change. The provider refuses a request that names a mode other than the
+  registered one (`invalid_request: this client is registered for response_mode X; the request
+  asked for Y.`), and that description reaches `onError` / `errorPath` like any other.
+- **The callback accepts a GET or a POST, whatever the setting says, and relays a form post once.**
+  The provider's page posts cross-site, and a browser sends no `SameSite=Lax` cookie with that, so
+  the first POST cannot find the sign-in in progress. It is answered with a small page that posts
+  the same values again from the application's own origin; the cookie comes with the second POST
+  and every check (`state`, `iss`, nonce, PKCE, `max_age`) is made there. The page carries only
+  `code`, `state`, `iss`, `error`, `error_description`, `error_uri` and `session_state`, escaped,
+  posts to the callback's own path, and allows its one script by hash; a value over 4096 characters
+  is not relayed. A POST that brings the cookie is handled at once, and one marked as relayed is
+  never relayed again. The cookie is not loosened: it stays `SameSite=Lax`.
+- **The start-up refusal is gone.** `responseMode: 'form_post'` with a `SameSite=Lax` cookie used to
+  throw `responseMode 'form_post' needs cookie: { sameSite: 'None' … }`. It now starts and works.
+  `SameSite=None; Secure` keeps working: the cookie then arrives with the first POST and nothing is
+  relayed.
+- A form post was read as empty behind Express 4's `express.json()`, which leaves `req.body = {}` on
+  a request it does not parse. The form is now read unless a parser really consumed it. Checked
+  under Express 4.22 and 5.3 with `express.json()` and `express.urlencoded()` in front.
+- `checkSetup()` reports `responseMode` (`provider decides` when unset) and lists "the provider does
+  not support response_mode X" only when one is set. `ArkAuthConfig.fromMapping` reads `ResponseMode`.
+
+**Ark Support: what a sign-in error means, and how to fix it.** The package ships the lexicon of
+known issues that the identity server and every Ark client library share, and a matcher over it:
+no model, no network, the same answer in every language. See "When something goes wrong" in the README.
+
+- **`ark-doctor`**, installed with the package: `npx ark-doctor "<what you saw>" [--status N]
+  [--library L] [--json]`, `--list`, `--skill <id>`, and `probe-callback <redirect_uri> <issuer>`,
+  which asks a callback whether something in front of it refuses a query string that links to the
+  identity server (two GET requests; nothing is signed in). Exit code 0 found, 1 nothing matched,
+  2 usage.
+- **`support`** on the package root, and `ark-oauth-client-node/support`: `diagnose(text, { status,
+  library, max })`, `skills()`, `skill(id)`, `formatReport(report, library)`, `lexiconVersion()` and
+  `probeCallback(redirectUri, issuer)`. A report's field names are the lexicon's (`lexicon_version`,
+  `looks_like`).
+- **A failed sign-in callback or discovery names its known cause.** When the lexicon is sure of one,
+  the error carries it as `error.support` (otherwise `null`), and one line goes to the new `logger`
+  option (`console` by default, `null` for silence, at most once a minute per issue):
+  `ark-support: <id>: <title>. Run: ark-doctor --skill <id>`. No error class, message, status or
+  redirect changes.
+
+The test stub answers as the provider does here too: a response mode registered per client, which
+applies when the request names none and refuses a different one, and the form-post page.
+
+**Also in this release: the provider's OpenID Connect conformance fixes** (`Ark.oAuth.Oidc`, same
+version). They needed no change here. Before the changes above were made, this package and 2.4.9
+alike were tested against them end to end: sign-in, refresh, UserInfo, sign-out with the ID token
+and with `client_id` only, and the `prompt=login` account switch. What an application can see:
 
 - **`updated_at` is a number** (seconds since the epoch) in the ID token, UserInfo and `req.ark.user`;
   it was a date string. The library passes it through either way. Code of yours that parses it as a

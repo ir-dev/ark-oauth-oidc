@@ -30,6 +30,7 @@ pip install ark-oauth-client
 - [What it implements](#what-it-implements)
 - [Configuration](#configuration)
 - [The Flask integration](#the-flask-integration)
+- [Behind a web application firewall](#behind-a-web-application-firewall)
 - [Protecting an API](#protecting-an-api)
 - [Agent-to-agent (A2A)](#agent-to-agent-a2a)
 - [Account switching on a shared browser](#account-switching-on-a-shared-browser)
@@ -38,6 +39,7 @@ pip install ark-oauth-client
 - [The non-browser flows](#the-non-browser-flows)
 - [Checking the setup](#checking-the-setup)
 - [Errors](#errors)
+- [When something goes wrong](#when-something-goes-wrong)
 - [Registering the client](#registering-the-client)
 - [Coming from the .NET package](#coming-from-the-net-package)
 - [Security notes](#security-notes)
@@ -124,7 +126,8 @@ setting — so an existing `appsettings.json` can be loaded with `json.load` and
 | `client_id` | — | The client id registered with the tenant |
 | `client_secret` | — | Confidential clients only. Omit for SPA, native and CLI clients |
 | `scopes` | `openid profile email offline_access` | `offline_access` is what earns a refresh token |
-| `callback_path` | `/signin-oidc` | Where the provider returns to |
+| `callback_path` | `/signin-oidc` | Where the provider returns to. It answers a GET and a POST alike |
+| `response_mode` | unset | How the provider hands the sign-in back: `query` (in the callback URL) or `form_post` (in a POST body). `fragment` is accepted for a callback handled in the browser; a fragment never reaches a server, so not with the Flask integration. Unset, no `response_mode` is sent and the provider answers in the mode registered for the client, `query` where none is. See [Behind a web application firewall](#behind-a-web-application-firewall). Also accepted as a keyword argument, and as `ResponseMode` |
 | `post_logout_redirect_uri` | — | The absolute address the provider returns to after sign-out, sent with every sign-out. Unset, `/logout` sends `{origin}/` and `/ark/sign-out` sends `{origin}{returnUrl}`. Also accepted as a keyword argument |
 | `signed_out_callback_path` | `/signout-callback-oidc` | The .NET handler's sign-out callback. The Flask integration does not serve it or send it, so do not register it for a Flask app |
 | `login_path`, `logout_path` | `/login`, `/logout` | |
@@ -158,7 +161,7 @@ plain-http authority, `private_key_jwt` with no key, a `client_secret` alongside
 | Path | Purpose |
 |---|---|
 | `/login` | Starts a sign-in. `?returnTo=/somewhere` comes back to that page — same-origin paths only |
-| `/signin-oidc` | Completes it |
+| `/signin-oidc` | Completes it, from the callback URL (GET) or from a form post (POST), whichever the provider sends |
 | `/logout` | Revokes the refresh token, destroys the session, clears the cookie, then redirects to the provider's `end_session_endpoint`, which returns to `{origin}/` (or `post_logout_redirect_uri`). A link from another site gets a page that asks first |
 | `/ark/no-access` | The built-in access-denied page |
 | `/ark/switch-user` | POST: abandon this account and ask for the sign-in form |
@@ -216,6 +219,62 @@ on. A signed-in user missing a claim gets the access-denied page (403), never a 
 | `default_return_to` | `/` | |
 | `trust_proxy` | `True` | Honour `X-Forwarded-Proto` / `X-Forwarded-Host` when deriving this app's origin, and the last `X-Forwarded-For` entry as the caller's address. Turn it off when nothing in front of the app sets them |
 | `service_token` | — | The `auth_service_tkn` for `AuthClientHelper` onboarding calls |
+
+---
+
+## Behind a web application firewall
+
+Every answer to a sign-in carries `iss`, the provider's address
+([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)), so the callback is
+`/signin-oidc?code=…&state=…&iss=https://idp.example.com/my_idp`. A firewall that takes a link to
+another host in a query string for remote file inclusion (ModSecurity's "Off-Domain Reference/Link"
+rule: OWASP CRS 931130 and the rule sets derived from it) answers that request with its own **403**,
+before the application sees it. It happens only where the application and the provider are on
+different hosts, never on localhost, and in every browser. The application logs nothing.
+
+The way past it is `response_mode=form_post`: the provider returns the same values in the body of a
+POST to the same callback, which those rules do not read as a link. There are two ways to get it,
+and neither needs anything registered again, because the redirect URI stays the same:
+
+- **The provider's operator sets it, and no application is redeployed.** In the console: Clients →
+  the client → Policy → *Sign-in answer*: Form post. This works because the library sends no
+  `response_mode` unless you set one, and its callback reads a GET and a POST alike.
+- **Or the application asks for it**: `response_mode="form_post"`, in the `ark_oauth_client` section
+  or as a keyword argument.
+
+```python
+auth = add_ark_oidc_client(app, {
+    "authority": "https://idp.example.com/my_idp",
+    "client_id": "my-app",
+    "response_mode": "form_post",     # only if the operator has not already set it for the client
+})
+```
+
+Name a mode only when you need to. A provider whose registration says one mode refuses a request
+that names another (`invalid_request`: "this client is registered for response_mode form_post; the
+request asked for query."), so an application that sets `query` cannot be moved from the console.
+
+**How a form post gets its session back.** The provider's page posts to the callback from another
+site, and a browser sends no `SameSite=Lax` cookie with such a request, so the sign-in in progress
+cannot be found on it. The cookie is not loosened for this. The callback answers that first POST
+with a small page ("Signing you in…") that posts the same values once more; the second POST comes
+from the application's own origin, the cookie comes with it, and every check (`state`, `iss`, the
+nonce, PKCE) is made on it as on a GET. The page is served with `Cache-Control: no-store`, a
+Content-Security-Policy that allows its one line of script by hash, and a Continue button for a
+browser that does not run it. A request is relayed once and never again. Nothing is configured.
+
+Two things to know when something else of yours sits on the callback path:
+
+- The relayed POST carries `Origin: null` (the page is served with `Referrer-Policy: no-referrer`)
+  and `Sec-Fetch-Site: same-origin`. A cross-site-request guard of your own that compares `Origin`
+  has to let `/signin-oidc` through.
+- A callback written by hand on `ArkOAuthClient` (Django, FastAPI) reads the answer from the query
+  string of a GET or the form of a POST and passes it to `handle_callback`. `ArkCallbackRelay`
+  (`wanted`, `build`, `HEADERS`) is the relay page for it.
+
+The alternative is to switch that one firewall rule off for the application's host. Do not leave
+`iss` out or rename it: it is what tells the application which provider answered. To check a host
+before or after: `ark-doctor probe-callback`, [below](#when-something-goes-wrong).
 
 ---
 
@@ -464,6 +523,8 @@ model = auth.setup_model()      # inside a request
 model.discovery_ok, model.issuer_mismatch, model.unsupported_scopes
 model.redirect_uri              # register this exactly
 model.post_logout_redirect_uri  # and this: the address /logout sends
+model.response_mode             # "provider decides" unless the app names one
+model.unsupported_response_mode # the named mode, when the provider does not list it
 model.admin_console_url, model.integration_page_url
 ```
 
@@ -476,6 +537,8 @@ non-zero when something is wrong, so it fails a pipeline rather than a sign-in.
 ## Errors
 
 Every error carries what is needed to decide what to do next, rather than a string to grep.
+`error.support` is the Ark Support match for it when the cause is a known one
+([When something goes wrong](#when-something-goes-wrong)), else `None`.
 
 | Class | Meaning | Usual response |
 |---|---|---|
@@ -496,6 +559,86 @@ except ArkOAuthError as error:
     else:
         raise
 ```
+
+---
+
+## When something goes wrong
+
+The package carries **Ark Support**: a lexicon of known issues, each with how to recognise it, how
+to confirm it and how to fix it. Paste what you saw (an error message, the address from the address
+bar, a log line) and it answers with the issues that fit. The same lexicon and the same matching
+rules ship in the identity server and in every client library, so the answer is the one a colleague
+gets in .NET or Node. It is deterministic and local: no model, no network.
+
+```console
+$ ark-doctor "https://app.example.com/signin-oidc?code=Cr6W5_2K&state=CfDJ8Kp&iss=https%3A%2F%2Fidp.example.com%2Fmy_idp" --status 403
+1. The sign-in callback gets a 403 from a firewall, because of iss in the query string [high] (callback-403-firewall-iss)
+   Looks like: A missing claim, a missing access mapping or a stale session: the person has just signed in and is told they are forbidden.
+   Cause: Every answer to a sign-in carries iss, the identity server's own address (RFC 9207). A web application firewall in front of the application takes a query-string value that is a link to another host for remote file inclusion (ModSecurity "Off-Domain Reference/Link", OWASP CRS 931130 and the rule sets derived from it) and answers with its own 403 before the application runs. It shows only where the application and the identity server are on different hosts.
+   Confirm: Ask the application's host for a query string that links elsewhere, and for one that does not. Run: curl -i "https://{app}/?x=https://example.com"   then   curl -i "https://{app}/?x=example.com" Expect: 403 for the first, the application's own answer for the second
+   Confirm: Send the callback values in a POST body. Run: curl -i -X POST -d "code=x&state=x&iss=https://{idp}/{tenant}" "https://{app}/signin-oidc" Expect: The application answers (a redirect to its error page), not the firewall
+   Fix (operator): Have the identity server return the sign-in in a POST body for this client. No application is redeployed where its library accepts a form post without being told (see the settings).
+      server: Console → Clients → the client → Policy → Sign-in answer: Form post (response_mode = form_post). MCP: client_update with response_mode.
+   Fix (developer): Or ask for a form post from the application itself.
+      python: response_mode="form_post"
+   Fix (hosting): Or switch that one rule off for the application's host. Find its id in the firewall's log for a blocked /signin-oidc request.
+   Avoid: Removing or renaming iss: it is what tells the application which identity server answered.
+   Avoid: Turning the whole firewall off.
+   Avoid: Looking for the cause in claims, the access mapping or cookies: the request never reaches the application.
+   Docs: Ark.oAuth.Oidc/Ark.oAuth.Client/README.md, Ark.oAuth.Oidc/Ark.oAuth.Client/TROUBLESHOOTING.md
+```
+
+`ark-doctor` is installed with the package; `python -m ark_oauth_client.support` is the same
+command.
+
+```
+ark-doctor "<what you saw>" [--status N] [--library L] [--json]     text may also come from stdin
+ark-doctor --list [--json]                                         every skill: id and title
+ark-doctor --skill <id> [--json]                                   one skill in full
+ark-doctor probe-callback <redirect_uri> <issuer> [--json]
+```
+
+`--library` says where it was seen (`server`, `dotnet`, `python`, `node`, `browser`, `rust`, or
+`any`) and defaults to `python`. `--json` prints the report and nothing else, for another tool or an
+agent. The exit code is 0 when something was found, 1 when nothing matched or the skill is unknown,
+and 2 for a command line it cannot act on.
+
+`probe-callback` settles the firewall question for one host. It asks the callback address twice,
+with `iss` as a link and with the same value less its scheme, redirects not followed, and compares
+the answers. Both are GETs that carry no code and no state, so nothing is signed in or changed:
+
+```console
+$ ark-doctor probe-callback https://app.example.com/signin-oidc https://idp.example.com/my_idp
+callback-query-url: blocked
+   With the link: 403
+   Without the link: 302
+   The callback address answers 403 when iss is a link and 302 when it is not: something in front of the application reads iss as a link to another host and refuses it. Run: ark-doctor --skill callback-403-firewall-iss
+```
+
+The same from code:
+
+```python
+from ark_oauth_client import support
+
+report = support.diagnose(text, status=403, library="python")   # {"lexicon_version": 1, "matches": [...]}
+print(support.format_report(report, "python"))
+support.skills(); support.skill("callback-403-firewall-iss"); support.lexicon_version()
+support.probe_callback("https://app.example.com/signin-oidc", "https://idp.example.com/my_idp")
+```
+
+`diagnose` does not assume a library: name one to hide what cannot apply there. A match has
+`id`, `title`, `confidence` (`high`, `medium`, `low`), `score`, `cause`, `confirm`, `fix` and the
+rest of the skill, under the same names in every language.
+
+**The library says so itself.** When a sign-in callback or a discovery lookup fails with something
+the lexicon knows for certain (a `high` match), one warning goes to the `ark_oauth_client` logger
+beside the failure, and the match is left on the error as `error.support`:
+
+```
+ark-support: response-mode-not-allowed-for-client: The application asks for one response mode and its registration requires another. Run: ark-doctor --skill response-mode-not-allowed-for-client
+```
+
+Nothing else about the failure changes: the same error type, message, status and redirect.
 
 ---
 
@@ -597,9 +740,11 @@ parity but the legacy cookie/bearer middleware is not reimplemented — it never
 |---|---|
 | `redirect_uri does not match a registered value` | The registered value differs by a character — scheme, port, trailing slash. Matching is exact, with one carve-out for loopback ports |
 | After sign-out the provider says the return address is not registered | The address the app sent is not registered for the client, byte for byte. A Flask app sends `{origin}/` from `/logout` and `{origin}{returnUrl}` from `/ark/sign-out`, not `/signout-callback-oidc`. Register those, or set `post_logout_redirect_uri` and register that. The user is signed out either way |
+| After signing in at the provider, `/signin-oidc?code=…&state=…&iss=https://…` answers **403** with the web server's own page. Works on localhost | A firewall in front of the application refuses a query string that links to another host, and `iss` is one. Have the operator set the client's *Sign-in answer* to Form post, or set `response_mode="form_post"`. See [Behind a web application firewall](#behind-a-web-application-firewall); `ark-doctor probe-callback` confirms it |
+| `invalid_request: this client is registered for response_mode … the request asked for …` | The application names a response mode and the client's registration says another. Remove `response_mode` from the application's settings, or change the client's *Sign-in answer* |
 | Sign-in fails as though the password were wrong | The user has no access mapping to this client |
 | Signed in as somebody else on a shared machine | SSO answered from the other person's session. Turn on `require_ark_claims` and use `/ark/no-access` |
-| `this sign-in could not be matched to a request from this browser` | The login expired (10 minutes), or the process restarted with the in-memory store |
+| `this sign-in could not be matched to a request from this browser` | The login expired (10 minutes), or the process restarted with the in-memory store. After a form post: the browser sent no session cookie even with the relay page's own POST, so cookies are blocked for the application |
 | `invalid_grant` on the second refresh | A retired refresh token was presented; the family is revoked. Always store what a refresh returns |
 | `the provider … identifies itself as '…'` | `authority` is not the issuer. It is `{BaseUrl}/{TenantId}`, tenant id included |
 | `no key with kid '…' is published` | A token from a different provider — or a rotation less than `jwks_min_refresh_interval` ago that has not been refetched yet |
@@ -620,7 +765,8 @@ The tests run against `tests/stub_idp.py`, a stand-in for the Ark server that mi
 actually does rather than what the specs merely permit: the same paths, RS256 with a `kid` and two
 published keys across a rotation, `at+jwt` access tokens carrying `ark_claims`, ID tokens with
 `at_hash`/`c_hash`, `iss` on the authorization response, refresh-token rotation where replaying a
-retired token revokes the family, and RFC 6749 §5.2 error bodies with the right status codes.
+retired token revokes the family, RFC 6749 §5.2 error bodies with the right status codes, and a
+response mode registered per client, with `form_post` answered as a page that posts to the callback.
 
 Building for PyPI:
 

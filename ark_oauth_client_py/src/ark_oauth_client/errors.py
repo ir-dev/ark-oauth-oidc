@@ -9,7 +9,7 @@ forces the application to parse English to decide whether to retry, re-authentic
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional
 
 __all__ = [
     "ArkError",
@@ -23,6 +23,12 @@ __all__ = [
 
 class ArkError(Exception):
     """Base class, so ``except ArkError:`` covers everything raised from here."""
+
+    #: The Ark Support match for this failure, when the lexicon of known issues knows it for
+    #: certain: a dict with ``id``, ``title``, ``cause``, ``confirm`` and ``fix`` (see
+    #: :func:`ark_oauth_client.support.diagnose`). ``None`` otherwise. Set where a sign-in callback
+    #: or a discovery lookup fails; ``ark-doctor --skill <id>`` prints the same thing.
+    support: Optional[Dict[str, Any]] = None
 
 
 class ArkConfigError(ArkError):

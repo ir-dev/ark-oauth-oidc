@@ -12,6 +12,12 @@ export class ArkError extends Error {
   constructor(message, options) {
     super(message, options);
     this.name = new.target.name;
+    /**
+     * The known issue this failure fits, when the support lexicon is sure of one: the match
+     * `support.diagnose()` returns (id, title, cause, fix, …), filled in where the library reports
+     * a failed sign-in callback or a failed discovery. Null otherwise.
+     */
+    this.support = null;
     Error.captureStackTrace?.(this, new.target);
   }
 }

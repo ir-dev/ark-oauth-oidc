@@ -51,7 +51,17 @@ downward.
   confirmation page. A host that replaces that event sets `ctx.ProtocolMessage.ClientId` itself. Against an older
   provider the same sign-outs now return to the application after the confirmation page, where 2.4.9 stopped at the
   provider's signed-out page. Released with `Ark.oAuth.Oidc`'s OpenID Connect conformance fixes; upgrade in either
-  order.
+  order. One new option, `ResponseMode` (unset by default, or `query` / `form_post`). Unset, the request names no
+  response mode, exactly as 2.4.9 behaved, so the provider decides: its operator can now choose *Form post* for the
+  client in the console (**Sign-in answer**), which is the fix where a firewall in front of the application answers
+  `/signin-oidc?…&iss=https://…` with a 403 ([TROUBLESHOOTING.md](TROUBLESHOOTING.md)), with no redeploy and on
+  2.4.9 too. Set `ResponseMode` only to insist on a mode: it is then named on the request, and a provider whose
+  client is registered for another refuses the sign-in. An application that worked around the 403 on 2.4.9 with
+  `PostConfigure<OpenIdConnectOptions>` can keep the line or replace it with the setting; with both, the
+  `PostConfigure` decides. New and additive: the support lexicon (`Ark.oAuth.Support.ArkSupport.Diagnose`,
+  `ArkSetupModel.Diagnosis`, `ArkSupportProbes.ProbeCallbackAsync`), one warning in the log when a failed callback is
+  a known issue (`ark-support: <id>: <title>.`), and `ArkSetupModel.ResponseMode` / `UnsupportedResponseMode`.
+  Building this package from source now needs `agents/agent-002-support` beside it.
 - **2.4.1**: no change to this package; the same code, API, options and dependencies as 2.4.0,
   published alongside `Ark.oAuth.Oidc` 2.4.1 (the provider's opt-in webhooks module). App and
   provider upgrade in either order.

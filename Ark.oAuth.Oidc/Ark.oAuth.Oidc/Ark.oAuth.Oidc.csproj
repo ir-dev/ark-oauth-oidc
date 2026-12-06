@@ -55,8 +55,9 @@
 		<DevelopmentDependency>false</DevelopmentDependency>
 		<PackageReleaseNotes>
 Next release — OpenID Connect conformance fixes. Backward compatible for the client packages: no Ark
-client has to be upgraded, nothing new has to be set, and there is no schema change, so the previous
-version can be redeployed over the same database. An application changes only if it parses updated_at
+client has to be upgraded, nothing new has to be set, and the one schema change is a nullable column
+the previous version ignores (clients.response_mode, added at start-up), so the previous version can be
+redeployed over the same database. An application changes only if it parses updated_at
 as a date, sends a request object, or signs out to a return address that is not registered byte for
 byte. Seven behaviours change. MIGRATION.md, under "Next release", lists each with the symptom it would
 cause after an upgrade, and three things an operator checks before upgrading (below, last).
@@ -116,6 +117,30 @@ cause after an upgrade, and three things an operator checks before upgrading (be
   the confirmation page. The end state is the same: signed out at the IdP, not sent back. Ark.oAuth.Client
   from this release sends client_id as well, so it gets the confirmation page and is sent back, from
   older providers too, where 2.4.9 stopped at the signed-out page.
+* **New: the response mode can be set per client**, in the console (a client's Policy, "Sign-in
+  answer"), the management API (response_mode on client/upsert and provision/client) and MCP
+  (client_update). Left as "the application decides", nothing changes. Set to form_post, query or
+  fragment, a sign-in that names no response_mode is answered in that mode, and one that names another
+  is refused with invalid_request, in the registered mode, naming both. It is how an operator fixes a
+  firewall in front of an application that answers /signin-oidc?...iss=https://... with its own 403
+  (it reads iss, RFC 9207, as a link to another site) without the application being redeployed:
+  Ark.oAuth.Client in every version names no mode and reads a form post; the Python, Node and Rust
+  clients do from this release (their earlier versions, and the browser client's, name query: upgrade
+  those before choosing another mode). A registered mode is extension client metadata in the sense of
+  RFC 7591, like default_max_age: a request that names the registered mode, or none, behaves exactly
+  as the specifications describe, and iss is never dropped. A save that does not carry response_mode
+  leaves it alone.
+* **New: Ark Support.** The package carries a lexicon of known issues (agents/agent-002-support in the
+  repository: what each is usually mistaken for, the cause, how to confirm it, the fix and who makes
+  it) and a deterministic matcher over it: no model, no network. The operator pastes what was seen on
+  the console's new Support page (/{tenant}/admin/support); the same is at
+  POST /api/oauth/v1/support/diagnose (with GET .../skills, .../skills/{id}, .../lexicon, .../check)
+  under the management API's authorisation, and as the MCP tools support_diagnose and support_skills at
+  every level. Given a client, the answer also says what the server sees of its registration, and for
+  the operator what it sees of the request (forwarded headers not applied, plain http, BaseUrl
+  differing from the host). What is pasted is matched in memory and neither stored nor logged. The
+  same lexicon ships in every client library (ArkSupport.Diagnose in .NET, ark-doctor in Python and
+  Node). Nothing runs until it is asked.
 * **Before upgrading, an operator checks three things** (no client version avoids them):
   - Retire a rotated signing key only after the longest application session has passed (ExpireMins /
     expire_mins in the clients, 480 minutes by default), not only the last token's lifetime. An
@@ -594,6 +619,23 @@ release notes of 2.4.1 on nuget.org: nuget.org takes 35,000 characters at most.
 	<ItemGroup>
 		<None Remove="Migration\**\*.sql" />
 		<EmbeddedResource Include="Migration\**\*.sql" />
+	</ItemGroup>
+
+	<!-- ==============================================================================
+		Ark Support: the lexicon of known issues and the matcher over it (agents/agent-002-support).
+
+		Compiled in from source and embedded, not referenced as an assembly: Ark.oAuth.Client
+		carries the same file, an application may hold both packages, and two packages cannot
+		ship one DLL. ARK_SUPPORT_SERVER puts the types in Ark.oAuth.Oidc.Support here, so the
+		two copies never meet under one name. Like agents/agent-001, anything that builds the
+		server needs agents/ in its checkout or Docker context.
+	     ============================================================================== -->
+	<PropertyGroup>
+		<DefineConstants>$(DefineConstants);ARK_SUPPORT_SERVER</DefineConstants>
+	</PropertyGroup>
+	<ItemGroup>
+		<Compile Include="..\..\agents\agent-002-support\dotnet\ArkSupportCore.cs" Link="Support\ArkSupportCore.cs" />
+		<EmbeddedResource Include="..\..\agents\agent-002-support\lexicon\ark-support-lexicon.json" LogicalName="ark-support-lexicon.json" Link="Support\ark-support-lexicon.json" />
 	</ItemGroup>
 
 	<!-- ==============================================================================

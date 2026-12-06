@@ -50,6 +50,15 @@ When using Ark.oAuth.Client:
    provider session survives and the next sign-in is silent.
 9. Do not enable UseLegacyFlow for new code — it does not validate state/nonce (migration aid only).
 10. Preserve existing app architecture; this package only adds authentication wiring.
+11. When sign-in fails, diagnose before changing code: pass what was seen (message, address from the
+    address bar, log line), word for word, to Ark.oAuth.Support.ArkSupport.Diagnose(text, status,
+    "dotnet"). It returns the known issues that fit, each with cause, confirm steps, fix and who makes
+    it. Confirm first; apply only a fix marked "developer"; write out "operator" and "hosting" fixes
+    for the human; never apply anything under Avoid. An empty report means nothing known fits: say
+    so, do not invent a cause.
+12. Leave ResponseMode unset unless the human asks for one: unset lets the provider's operator choose
+    how a sign-in is answered (console, "Sign-in answer"), which is how a firewall 403 at
+    /signin-oidc?...&iss=https://... is fixed without a redeploy.
 ```
 
 ## 3. Capability map

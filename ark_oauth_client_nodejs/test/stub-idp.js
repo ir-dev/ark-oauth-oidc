@@ -14,8 +14,10 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.ch
  * It mirrors what `Ark.oAuth.Oidc` actually does rather than what the specs merely permit: the
  * same paths under `/{tenant}/oauth2/…`, RS256 with a `kid` and two published keys across a
  * rotation, `at+jwt` access tokens carrying `ark_claims`, ID tokens with `at_hash`/`c_hash`,
- * `iss` on the authorization response (RFC 9207), refresh-token rotation where replaying a
- * retired token revokes the family, and RFC 6749 §5.2 error bodies with the right status codes.
+ * `iss` on the authorization response (RFC 9207), the answer in the query string, the fragment or
+ * a form post, with the mode an operator registered for a client applied when the request names
+ * none, refresh-token rotation where replaying a retired token revokes the family, and RFC 6749
+ * §5.2 error bodies with the right status codes.
  *
  * The tests are only worth as much as this file's fidelity, so where it differs from the server it
  * does so by being stricter, never by being more forgiving.
@@ -62,7 +64,15 @@ export class StubIdp {
     this.agents = {};
     /** What a user holds at each agent, for tokens issued on their behalf. */
     this.userClaimsAt = {};
-    /** Each client's `postLogoutRedirectUris` is matched byte for byte at logout; a test registers what it sends. */
+    /**
+     * Each client's `postLogoutRedirectUris` is matched byte for byte at logout; a test registers
+     * what it sends.
+     *
+     * A client's `responseMode` is the "Sign-in answer" an operator chose for it in the console:
+     * `query`, `fragment` or `form_post`. It applies when the request names no response_mode, and
+     * a request that names a different one is refused. None registered, as here, means query
+     * unless the request says otherwise, which is every provider before that setting existed.
+     */
     this.clients = clients ?? {
       'web-app': { secret: null, method: 'none', redirectUris: ['http://127.0.0.1:0/signin-oidc'], postLogoutRedirectUris: [], grants: ['authorization_code', 'refresh_token'] },
       'confidential-app': {
@@ -92,9 +102,10 @@ export class StubIdp {
     return this.keys[0];
   }
 
-  async listen() {
+  /** Any free port unless one is asked for, as a check in a real browser does. */
+  async listen({ port = 0 } = {}) {
     this.server = createServer((req, res) => this.#handle(req, res).catch((error) => this.#fail(res, 500, 'server_error', error.message)));
-    await new Promise((resolve) => this.server.listen(0, '127.0.0.1', resolve));
+    await new Promise((resolve, reject) => this.server.once('error', reject).listen(port, '127.0.0.1', resolve));
     this.port = this.server.address().port;
     this.baseUrl = `http://127.0.0.1:${this.port}`;
     this.issuer = `${this.baseUrl}/${this.tenant}`;
@@ -120,6 +131,33 @@ export class StubIdp {
   #page(res, status, html) {
     res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(html);
+  }
+
+  /**
+   * Sends an authorization response the way it was asked for, as the server's Respond does: a
+   * redirect carrying the values in the query string or the fragment, or for form_post a page
+   * whose form posts them to the redirect URI and submits itself.
+   */
+  #respond(res, redirectUri, mode, values) {
+    if (mode === 'form_post') {
+      const fields = Object.entries(values)
+        .map(([name, value]) => `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}" />`)
+        .join('');
+      return this.#page(
+        res,
+        200,
+        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><title>Signing you in…</title></head>' +
+          '<body onload="document.forms[0].submit()"><p>Signing you in…</p>' +
+          `<form method="post" action="${escapeHtml(redirectUri)}">${fields}<noscript><button type="submit">Continue</button></noscript></form>` +
+          '</body></html>'
+      );
+    }
+    const query = Object.entries(values)
+      .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
+      .join('&');
+    const separator = mode === 'fragment' ? '#' : redirectUri.includes('?') ? '&' : '?';
+    res.writeHead(302, { Location: `${redirectUri}${separator}${query}` });
+    return res.end();
   }
 
   /**
@@ -389,6 +427,22 @@ export class StubIdp {
       if (!params.get('code_challenge')) return this.#fail(res, 400, 'invalid_request', 'code_challenge is required (PKCE).');
       if ((params.get('code_challenge_method') ?? 'S256') !== 'S256') return this.#fail(res, 400, 'invalid_request', 'code_challenge_method must be S256.');
 
+      // From here a refusal goes back to the client, the way the answer itself would.
+      const redirectUri = params.get('redirect_uri');
+      const state = params.get('state');
+      const refuse = (mode, description) =>
+        this.#respond(res, redirectUri, mode, { error: 'invalid_request', error_description: description, ...(state ? { state } : {}), iss: this.issuer });
+
+      const asked = params.get('response_mode') || null;
+      if (asked && !['query', 'fragment', 'form_post'].includes(asked)) return refuse('query', 'unsupported response_mode.');
+      // The mode registered for the client is the operator's decision. A request may leave it to
+      // the provider or name the same one; naming another is refused, in the registered mode.
+      const registered = this.clients[params.get('client_id')]?.responseMode ?? null;
+      if (asked && registered && asked !== registered) {
+        return refuse(registered, `this client is registered for response_mode ${registered}; the request asked for ${asked}.`);
+      }
+      const responseMode = asked ?? registered ?? 'query';
+
       const code = `code_${randomUUID()}`;
       const sessionId = `sid_${randomUUID()}`;
       this.sessions.set(sessionId, { subject: this.user.sub });
@@ -402,12 +456,8 @@ export class StubIdp {
         consumed: false
       });
 
-      const back = new URL(params.get('redirect_uri'));
-      back.searchParams.set('code', code);
-      if (params.get('state')) back.searchParams.set('state', params.get('state'));
-      back.searchParams.set('iss', this.issuer); // RFC 9207
-      res.writeHead(302, { Location: back.toString() });
-      return res.end();
+      // `iss` is RFC 9207, and always sent.
+      return this.#respond(res, redirectUri, responseMode, { code, ...(state ? { state } : {}), iss: this.issuer });
     }
 
     if (path === '/oauth2/par' && req.method === 'POST') {

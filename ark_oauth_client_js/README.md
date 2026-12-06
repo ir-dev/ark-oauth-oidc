@@ -26,6 +26,7 @@ concepts are shared (`TokenSet`, `ArkOAuthError`, `accountSwitch`, `checkSetup()
 - [React](#react) · [Next.js](#nextjs) · [Vue](#vue) · [Angular](#angular) · [Svelte, Solid and the rest](#svelte-solid-and-the-rest) · [A plain `<script>` tag](#a-plain-script-tag)
 - [The state and events](#the-state-and-events)
 - [Signing in](#signing-in)
+- [Behind a web application firewall](#behind-a-web-application-firewall)
 - [Calling your API](#calling-your-api)
 - [Signing out](#signing-out)
 - [Account switching on a shared browser](#account-switching-on-a-shared-browser)
@@ -33,6 +34,7 @@ concepts are shared (`TokenSet`, `ArkOAuthError`, `accountSwitch`, `checkSetup()
 - [Where tokens live, and how the session is renewed](#where-tokens-live-and-how-the-session-is-renewed)
 - [Checking the setup](#checking-the-setup)
 - [Errors](#errors)
+- [When something goes wrong](#when-something-goes-wrong)
 - [Troubleshooting](#troubleshooting)
 - [What it implements](#what-it-implements)
 - [Development](#development)
@@ -304,7 +306,10 @@ No modules and no bundler: the IIFE build defines `window.ArkOAuth`.
 </script>
 ```
 
-`dist/ark-oauth-client.esm.min.js` is the same as one ES module, for an import map. About 19 KB gzipped.
+`dist/ark-oauth-client.esm.min.js` is the same as one ES module, for an import map. About 19 KB
+gzipped for the client, plus the support lexicon, which these single-file builds carry whole (see
+[When something goes wrong](#when-something-goes-wrong)). With a bundler the lexicon is a chunk of
+its own, fetched only when a sign-in fails.
 
 ---
 
@@ -362,6 +367,40 @@ Afterwards the user is sent to the page they started from: through `onRedirectCa
 when you pass one (your router's navigate), otherwise with `history.replaceState` and a `popstate`
 event, which React Router and the Angular router follow. The Vue plugin and `ArkNextProvider` wire
 their routers for you.
+
+## Behind a web application firewall
+
+Every answer to a sign-in carries `iss`, the provider's address
+([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)), so the callback is
+`/signin-oidc?code=…&state=…&iss=https://idp.example.com/my_idp`. A firewall that takes a link to
+another host in a query string for remote file inclusion (ModSecurity's "Off-Domain Reference/Link"
+rule: OWASP CRS 931130 and the rule sets derived from it) answers that request with its own **403**,
+before the page loads. A single-page app is not exempt: the browser still asks the app's host for
+the callback URL, and whatever stands in front of the static files reads the query string. It
+happens only where the app and the provider are on different hosts, never on localhost, and in every
+browser.
+
+For a browser app the fix is the **fragment**: the same values after a `#`, which a browser never
+sends to any server, so there is nothing for the firewall to read. There are two ways to get it.
+
+- **The provider's operator, with no redeploy.** In the console: Clients → the client → Policy →
+  *Sign-in answer* → **Fragment**. This client sends no `response_mode` unless you set one, so the
+  provider's choice applies, and the answer is read from the query string or the fragment, whichever
+  it arrives in. (Earlier versions of this package always sent `response_mode=query`, which a
+  provider with another mode registered refuses. Upgrade the app first.)
+- **The app itself.** `responseMode: 'fragment'`.
+
+Do not choose *Form post* for a browser app. That is the fix for an application with a server: the
+provider POSTs the answer to the redirect URI, and a single-page app has nothing there to receive
+it. `responseMode: 'form_post'` is refused when the client is created for the same reason.
+
+If the app names one mode and the client is registered for another, the provider refuses the
+sign-in and says which is which: `this client is registered for response_mode fragment; the request
+asked for query.` Remove `responseMode` from the app, or set the client's Sign-in answer back to
+"The application decides".
+
+The alternative is to switch that one firewall rule off for the app's host. Do not leave `iss` out
+or rename it: it is what tells the app which provider answered.
 
 ## Calling your API
 
@@ -452,7 +491,7 @@ check is asked again with each refresh: an account that has lost its access beco
 | `automaticRefresh` | `true` | Renew with the refresh token before expiry. |
 | `refreshBeforeSeconds` | `60` | |
 | `apiOrigins` | `[]` | Origins besides the app's own that may receive the access token. |
-| `responseMode` | `'query'` | Or `'fragment'`. (`form_post` needs a server.) |
+| `responseMode` | unset | Unset, no `response_mode` is sent: the provider uses the mode registered for the client (its console: Sign-in answer), `query` where none is, and the answer is read from the query string or the fragment, whichever it arrives in. `'query'` or `'fragment'` asks for that one; the provider refuses a request that differs from the registration. `'form_post'` is refused: it needs a server. See [Behind a web application firewall](#behind-a-web-application-firewall). |
 | `prompt`, `acrValues`, `extraAuthorizationParams` | | Sent on every sign-in. |
 | `accountSwitch` | off | See [above](#account-switching-on-a-shared-browser). |
 | `onRedirectCallback(returnTo)` | | Where to go after sign-in: your router's navigate. |
@@ -515,8 +554,9 @@ const report = await ark.checkSetup();
 
 It fetches discovery and JWKS and probes the token endpoint with a refresh token that cannot exist
 (an OAuth error back proves the endpoint answers this origin; a network error means CORS). It also
-checks the secure context, S256, scopes, response mode, `none` auth and PAR. `problems` is in
-sentences; render it on a setup page.
+checks the secure context, S256, scopes, `none` auth and PAR. `responseMode` in the report is
+`'provider decides'` when the app sets none, and it is held against the provider's list only when
+one is set. `problems` is in sentences; render it on a setup page.
 
 ## Errors
 
@@ -532,11 +572,75 @@ Everything thrown is an `ArkError`; the same names as the Node client.
 | `ArkLoginRequiredError` | `ark.fetch()` with nobody signed in. |
 | `ArkPopupError` | `.reason`: `blocked`, `closed` or `timeout`. |
 
+Every one of them has `.support`: `null`, or the known issue the failure is (see below).
+
+## When something goes wrong
+
+The package carries the Ark Support lexicon: the known issues of the provider and its client
+libraries, each with what it is usually taken for, its cause, a way to confirm it and the fix.
+`diagnose()` matches what you saw against it: an error message, the address from the address bar, a
+log line, or several pasted together. It runs where it is called and sends nothing anywhere, and the
+same text gets the same answer from the provider and from every Ark client library.
+
+```js
+import { diagnose, formatReport } from 'ark-oauth-client-js/support';   // or from 'ark-oauth-client-js'
+
+const report = diagnose(
+  'https://app.example.com/signin-oidc?code=Cr6W5_2K&state=CfDJ8Kp&iss=https%3A%2F%2Fidp.example.com%2Fmy_idp',
+  { status: 403, library: 'browser' }
+);
+console.log(formatReport(report, 'browser'));
+```
+
+```text
+1. The sign-in callback gets a 403 from a firewall, because of iss in the query string [high] (callback-403-firewall-iss)
+   Looks like: A missing claim, a missing access mapping or a stale session: the person has just signed in and is told they are forbidden.
+   Cause: Every answer to a sign-in carries iss, the identity server's own address (RFC 9207). A web application firewall in front of the application takes a query-string value that is a link to another host for remote file inclusion (ModSecurity "Off-Domain Reference/Link", OWASP CRS 931130 and the rule sets derived from it) and answers with its own 403 before the application runs. It shows only where the application and the identity server are on different hosts.
+   Confirm: Ask the application's host for a query string that links elsewhere, and for one that does not. Run: curl -i "https://{app}/?x=https://example.com"   then   curl -i "https://{app}/?x=example.com" Expect: 403 for the first, the application's own answer for the second
+   Confirm: Send the callback values in a POST body. Run: curl -i -X POST -d "code=x&state=x&iss=https://{idp}/{tenant}" "https://{app}/signin-oidc" Expect: The application answers (a redirect to its error page), not the firewall
+   Fix (operator): Have the identity server return the sign-in in a POST body for this client. No application is redeployed where its library accepts a form post without being told (see the settings).
+      server: Console → Clients → the client → Policy → Sign-in answer: Form post (response_mode = form_post). MCP: client_update with response_mode.
+   Fix (developer): Or ask for a form post from the application itself.
+      browser: responseMode: 'fragment' (a fragment never reaches the server, so no firewall reads it)
+   Fix (hosting): Or switch that one rule off for the application's host. Find its id in the firewall's log for a blocked /signin-oidc request.
+   Avoid: Removing or renaming iss: it is what tells the application which identity server answered.
+   Avoid: Turning the whole firewall off.
+   Avoid: Looking for the cause in claims, the access mapping or cookies: the request never reaches the application.
+   Docs: Ark.oAuth.Oidc/Ark.oAuth.Client/README.md, Ark.oAuth.Oidc/Ark.oAuth.Client/TROUBLESHOOTING.md
+```
+
+`report.matches` is the same thing as data, best match first: `id`, `title`, `confidence` (`high`,
+`medium` or `low`), `score`, `looks_like`, `cause`, `confirm`, `fix`, `avoid`, `docs`. It is empty
+when nothing is known: the matcher never guesses. `status` and `library` are optional; name the
+library where the thing was seen (`server`, `dotnet`, `python`, `node`, `browser`, `rust`), which is
+not always this one. `skills()` lists every known issue, `skill(id)` returns one, and
+`lexiconVersion()` says how recent the list is.
+
+The client uses the same lexicon on its own failures. When a sign-in callback or discovery fails
+with something the lexicon knows for certain (a `high` match, nothing less), the error carries the
+match as `error.support` and one line goes to `console.warn`:
+
+```text
+ark-support: response-mode-not-allowed-for-client: The application asks for one response mode and its registration requires another.
+```
+
+```js
+const state = await ark.init();
+if (state.error?.support) showHelp(state.error.support.cause, state.error.support.fix);
+```
+
+The error's type, message and everything else about it stay as they were. The client loads the
+lexicon for this on demand, with a dynamic `import()`: a bundler gives it a chunk of its own, and an
+app that never fails to sign in never downloads it.
+
 ## Troubleshooting
 
 | Symptom | Cause |
 |---|---|
 | `Failed to fetch` / `ArkNetworkError` mentioning CorsOrigins | The app's origin is not in `ark_oauth_server:Oidc:CorsOrigins`. |
+| A **403** page from the app's own host straight after signing in, on `/signin-oidc?code=…&iss=https://…` | A firewall in front of the app reads `iss` in the query string as an attack. Have the answer sent in the fragment: [Behind a web application firewall](#behind-a-web-application-firewall). |
+| `invalid_request: this client is registered for response_mode …` | The app sets `responseMode` and the client is registered for a different one. Remove one of the two. |
+| After signing in, the app's host shows "method not allowed" or the app opens signed out, with nothing in the address bar | The client is registered for *Form post*, which posts the answer to a server. A browser app needs *Fragment*, *Query string* or "The application decides". |
 | "redirect_uri does not match" on the provider | The registered URI differs by a character: scheme, port, trailing slash, path. Compare `checkSetup().redirectUri`. |
 | The password "is wrong" but it is right | The user is not mapped to this client. |
 | `invalid_scope` | A scope the client record does not list (they are a whitelist). |

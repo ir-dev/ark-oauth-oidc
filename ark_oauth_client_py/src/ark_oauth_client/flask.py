@@ -23,7 +23,8 @@ What it takes care of, all of which is easy to get subtly wrong by hand:
 
 * the login transaction — ``state``, ``nonce`` and the PKCE verifier, stored server-side, one per
   concurrent sign-in, so two tabs do not overwrite each other;
-* the callback checks, in the order that makes them meaningful;
+* the callback checks, in the order that makes them meaningful, on an answer that arrives in the
+  callback URL or in a form post, whichever the provider is set to send;
 * silent refresh shortly before the access token expires, serialised per session, because this
   server rotates refresh tokens and treats a reused one as theft of the whole family;
 * sign-out that actually ends the session — the refresh token revoked at the provider, the
@@ -45,6 +46,7 @@ import threading
 import time
 from functools import wraps
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from urllib.parse import parse_qsl
 
 from .access import (
     ArkAccessDeniedPage,
@@ -64,11 +66,13 @@ from .access import (
 )
 from .auth_config import ArkAuthConfig
 from .client import ArkOAuthClient, AuthorizationRequest
+from .config import resolve_response_mode
 from .context import ArkAuthContext
 from .errors import ArkCallbackError, ArkConfigError, ArkOAuthError, ArkTokenError
 from .flows import ArkClientCredentials, ArkRegistration
 from .helper import AuthClientHelper
 from .probe import ArkSetupProbe
+from .relay import ArkCallbackRelay
 from .session import (
     MemorySessionStore,
     SessionStore,
@@ -76,6 +80,7 @@ from .session import (
     sign_session_id,
     unsign_session_id,
 )
+from .support.hints import note_failure
 from .tokens import TokenSet, agent_actors
 
 # Silent unless the application configures logging; the best-effort calls below report here
@@ -263,6 +268,10 @@ class ArkFlask:
         self._explicit_client = client
         self._client: Optional[ArkOAuthClient] = client
         self._client_options = client_options
+        if client is None:
+            # Here, so that a mistyped response_mode stops start-up. The client is built at the
+            # first sign-in, which is too late to find out.
+            resolve_response_mode(_response_mode_setting(self.config, client_options))
 
         self.store: SessionStore = store or MemorySessionStore()
         self._secret = secret
@@ -492,7 +501,27 @@ class ArkFlask:
     def _complete_login(self):
         from flask import redirect, request
 
-        params = request.form.to_dict() if request.method == "POST" else request.args.to_dict()
+        # The answer is read from wherever it arrives, whatever response_mode says: the provider's
+        # operator may have registered a form post for this client since the application started.
+        if request.method == "POST":
+            form = self._read_callback_form()
+            if form is None:
+                return self._fail(
+                    ArkCallbackError(
+                        "the sign-in answer is larger than an authorization response can be "
+                        f"({ArkCallbackRelay.MAX_BODY_BYTES // 1024} KB); it was not read."
+                    )
+                )
+            params = form
+            # A form post comes from the provider's page, so the browser left the session cookie
+            # behind and the sign-in it belongs to cannot be found yet. The relay page posts the
+            # same values again from this origin, and that request does carry the cookie.
+            if ArkCallbackRelay.wanted(
+                request.method, params, has_cookie=bool(request.cookies.get(self.cookie_name))
+            ):
+                return self._relay(params)
+        else:
+            params = request.args.to_dict()
         session_id, session = self._load_session()
         state = params.get("state")
         stored = (session or {}).get("txs", {}).get(state) if state else None
@@ -575,6 +604,59 @@ class ArkFlask:
 
         response = redirect(local_or_default(transaction.return_to, self.default_return_to))
         self._save_session(response, None, fresh, replace_cookie=True)
+        return response
+
+    def _read_callback_form(self) -> Optional[Dict[str, str]]:
+        """
+        The form fields of a callback POST, or ``None`` when the body is larger than an
+        authorization response can be.
+
+        Read here rather than through ``request.form`` so that the limit holds on every version of
+        Flask and for a body sent without a length. The first value of a repeated field is the one
+        kept, as ``request.form`` keeps it.
+        """
+        from flask import request
+
+        limit = ArkCallbackRelay.MAX_BODY_BYTES
+        if (request.content_length or 0) > limit:
+            return None
+        chunks: List[bytes] = []
+        size = 0
+        while size <= limit:
+            chunk = request.stream.read(limit + 1 - size)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+        if size > limit:
+            return None
+        if not size:
+            # Nothing left to read: an empty body, or a hook of the application's that ran before
+            # this one has parsed it already, and then the parsed form is the only copy.
+            return request.form.to_dict()
+        if request.mimetype != "application/x-www-form-urlencoded":
+            return {}
+
+        fields: Dict[str, str] = {}
+        text = b"".join(chunks).decode("utf-8", errors="replace")
+        for name, value in parse_qsl(text, keep_blank_values=True):
+            fields.setdefault(name, value)
+        return fields
+
+    def _relay(self, form: Mapping[str, str]):
+        """Answers a cross-site callback POST with the page that posts it again from this origin."""
+        from flask import Response, request
+
+        # The callback's own path, under wherever the server mounted this application. Never the
+        # Host header: the page must only ever post back to the application the answer was sent to.
+        action = f"{request.script_root}{self.callback_path}"
+        response = Response(
+            ArkCallbackRelay.build(action, form),
+            status=200,
+            content_type=ArkCallbackRelay.CONTENT_TYPE,
+        )
+        for name, value in ArkCallbackRelay.HEADERS.items():
+            response.headers[name] = value
         return response
 
     def _end_session(self, *, return_to: Optional[str] = None):
@@ -815,6 +897,7 @@ class ArkFlask:
             signed_in_as=user.get("name") or user.get("email"),
             auth_error=request.args.get("auth_error"),
             post_logout_redirect_uri=self._ark_post_logout_redirect_uri(),
+            response_mode=self._ark_response_mode(),
         )
 
     # -- session plumbing ----------------------------------------------
@@ -1078,9 +1161,22 @@ class ArkFlask:
         )
         return configured or self._absolute(local_or_default(return_to, self.default_return_to))
 
+    def _ark_response_mode(self) -> Optional[str]:
+        """
+        The ``response_mode`` a sign-in sends, or ``None`` when it names none. Read without building
+        the client, for the same reason as the sign-out address above.
+        """
+        if self._client is not None:
+            return self._client.config.response_mode
+        return _response_mode_setting(self.config, self._client_options)
+
     def _fail(self, error: Exception):
         from flask import Response, redirect
         from urllib.parse import quote
+
+        # A failure the support lexicon knows for certain gets one line in the log and is left on
+        # the error as `support`. What the browser is answered with does not change.
+        note_failure(error, _log)
 
         if self.config.auth_error_path:
             return redirect(
@@ -1433,8 +1529,8 @@ _CLIENT_ONLY_OPTIONS = {
 }
 
 #: The client-only keys ``add_ark_oidc_client`` passes on as well. It used to pass on none of them,
-#: so a ``post_logout_redirect_uri`` given to it was dropped without a word.
-_FORWARDED_CLIENT_OPTIONS = {"post_logout_redirect_uri"}
+#: so a ``post_logout_redirect_uri`` or a ``response_mode`` given to it was dropped without a word.
+_FORWARDED_CLIENT_OPTIONS = {"post_logout_redirect_uri", "response_mode"}
 
 
 def _as_auth_config(config: Any, options: Mapping[str, Any]) -> ArkAuthConfig:
@@ -1456,11 +1552,17 @@ def _post_logout_setting(config: ArkAuthConfig, options: Mapping[str, Any]) -> O
     return options.get("post_logout_redirect_uri") or config.post_logout_redirect_uri or None
 
 
+def _response_mode_setting(config: ArkAuthConfig, options: Mapping[str, Any]) -> Optional[str]:
+    """The configured response mode: a keyword argument first, then the section's key; else none."""
+    return options.get("response_mode") or config.response_mode or None
+
+
 def _build_client(config: ArkAuthConfig, options: Mapping[str, Any]) -> ArkOAuthClient:
     """Builds the protocol client from the bound ``ark_oauth_client`` section."""
     passthrough = {k: v for k, v in options.items() if k in _CLIENT_ONLY_OPTIONS}
     # Validated as an absolute URL by normalize_config, as when it is given to ArkOAuthClient.
     passthrough["post_logout_redirect_uri"] = _post_logout_setting(config, options)
+    passthrough["response_mode"] = _response_mode_setting(config, options)
     return ArkOAuthClient(
         authority=config.resolve_authority(),
         client_id=config.client_id,

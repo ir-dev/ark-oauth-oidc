@@ -12,7 +12,8 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             "You run an identity server as its operator. Begin with host_overview: it shows the server's health, every tenant, what is wrong, and the next steps.\n" +
             "tenant_create adds a tenant and returns the credential and the MCP address it is administered with; that is where its applications and people are managed, not here. " +
             "Accounts, scopes and claims are shared by all tenants, so changing one here changes it for everybody.\n" +
-            "Secrets and password links are returned once. Store or hand them over first, and do not repeat them in conversation. Get a person's agreement before anything you are asked to confirm.";
+            "Secrets and password links are returned once. Store or hand them over first, and do not repeat them in conversation. Get a person's agreement before anything you are asked to confirm." +
+            "\nWhen something fails and nobody can say why (a 403 or 500 after signing in, an error page, a refused request): support_diagnose with the exact text and address, before guessing. It knows the issues that are usually mistaken for something else.";
 
         const ArkMcpRole Operator = ArkMcpRole.Operator;
 
@@ -198,6 +199,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             });
 
             tools.AddRange(Webhooks());
+            tools.AddRange(CommonTools.SupportTools());
             return tools;
         }
 

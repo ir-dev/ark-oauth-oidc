@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Checks of the support lexicon and the .NET matcher: run with `dotnet run`. No test framework, so
+    nothing has to be restored. It compiles the same source file the server and the .NET client
+    compile (../dotnet/ArkSupportCore.cs) and embeds the same lexicon, then runs every case in
+    ../lexicon/cases.json and checks the lexicon against the rules its schema states.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\dotnet\ArkSupportCore.cs" Link="ArkSupportCore.cs" />
+    <EmbeddedResource Include="..\lexicon\ark-support-lexicon.json" LogicalName="ark-support-lexicon.json" />
+  </ItemGroup>
+
+</Project>

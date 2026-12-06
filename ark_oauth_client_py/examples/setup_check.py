@@ -33,6 +33,7 @@ def main():
     print(f"client_id          : {model.client_id}")
     print(f"redirect_uri       : {model.redirect_uri}   <- register this exactly")
     print(f"post_logout_uri    : {model.post_logout_redirect_uri}   <- and this")
+    print(f"response mode      : {model.response_mode}")
     print(f"discovery          : {'ok' if model.discovery_ok else model.discovery_error}")
 
     if model.discovery_ok:
@@ -44,6 +45,8 @@ def main():
         print(f"integration page   : {model.integration_page_url}")
         if model.unsupported_scopes:
             print(f"unpublished scopes : {', '.join(model.unsupported_scopes)}")
+        if model.unsupported_response_mode:
+            print(f"unsupported mode   : {model.unsupported_response_mode}")
 
     # The protocol client's own report adds the problems as sentences.
     client = ArkOAuthClient(
@@ -51,6 +54,8 @@ def main():
         client_id=config.client_id,
         client_secret=config.client_secret or None,
         require_https=REQUIRE_HTTPS,
+        # Unset unless the section names one: the provider then answers in the registered mode.
+        response_mode=config.response_mode,
     )
     report = client.check_setup(origin=ORIGIN)
 

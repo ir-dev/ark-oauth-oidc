@@ -40,3 +40,6 @@ export { decodeJwt, verifyJwt, signJwt, validateClaims, validateTokenHashes, ver
 export { base64UrlDecode, base64UrlEncode, leftHalfHash, randomToken } from './crypto.js';
 export { normalizeConfig, DEFAULT_SCOPES } from './config.js';
 export { ArkError, ArkConfigError, ArkOAuthError, ArkTokenError, ArkCallbackError, ArkNetworkError } from './errors.js';
+// Ark Support: the lexicon of known issues and the matcher over it. Also `ark-oauth-client-node/support`,
+// and `npx ark-doctor` from a shell.
+export * as support from './support/index.js';

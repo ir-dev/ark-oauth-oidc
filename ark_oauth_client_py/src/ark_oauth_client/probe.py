@@ -20,6 +20,7 @@ it however the application likes.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -29,8 +30,14 @@ from .diagnostics import ArkJson
 from .discovery import check_issuer
 from .errors import ArkOAuthError
 from .http import get_json
+from .support.hints import note_failure
 
 __all__ = ["ArkSetupProbe", "ArkSetupModel", "ArkProviderMetadata"]
+
+_log = logging.getLogger(__name__)
+
+#: What the report shows for ``response_mode`` when the application names none.
+PROVIDER_DECIDES = "provider decides"
 
 
 @dataclass
@@ -121,6 +128,10 @@ class ArkSetupModel:
     #: This application's own origin, i.e. what it presents as an ``Origin`` header.
     origin: str = ""
 
+    #: The ``response_mode`` this app sends, or ``provider decides`` when it names none and the
+    #: provider answers in the mode registered for the client.
+    response_mode: str = PROVIDER_DECIDES
+
     # ---- what the provider says about itself ------------------------------------------
 
     discovery_ok: bool = False
@@ -192,6 +203,18 @@ class ArkSetupModel:
         return [s for s in self.scopes if s.lower() not in published]
 
     @property
+    def unsupported_response_mode(self) -> Optional[str]:
+        """
+        The response mode this app names, when the provider does not list it. ``None`` when the app
+        names none (the choice is then the provider's own) or the provider lists no modes at all.
+        """
+        named = self.response_mode
+        published = {m.lower() for m in self.provider.response_modes_supported}
+        if not self.discovery_ok or named == PROVIDER_DECIDES or not published:
+            return None
+        return None if named.lower() in published else named
+
+    @property
     def supports_dynamic_registration(self) -> bool:
         """Whether the provider offers RFC 7591 dynamic client registration."""
         return bool(self.registration_endpoint)
@@ -233,6 +256,8 @@ class ArkSetupModel:
             "redirect_uri": self.redirect_uri,
             "post_logout_redirect_uri": self.post_logout_redirect_uri,
             "origin": self.origin,
+            "response_mode": self.response_mode,
+            "unsupported_response_mode": self.unsupported_response_mode,
             "discovery_ok": self.discovery_ok,
             "discovery_error": self.discovery_error,
             "discovery_url": self.discovery_url,
@@ -296,6 +321,7 @@ class ArkSetupProbe:
         signed_in_as: Optional[str] = None,
         auth_error: Optional[str] = None,
         post_logout_redirect_uri: Optional[str] = None,
+        response_mode: Optional[str] = None,
     ) -> ArkSetupModel:
         """
         Builds the full picture: configured values, the provider's metadata, and who is signed in.
@@ -307,6 +333,9 @@ class ArkSetupProbe:
         for a caller that knows it; the Flask integration passes the one ``/logout`` sends. Without
         it the report names the configured ``post_logout_redirect_uri``, else ``origin`` +
         ``signed_out_callback_path``, the address the .NET handler serves.
+
+        ``response_mode`` is the mode the application really sends, for a caller that was given it
+        as a keyword argument rather than in the section; without it the section's is reported.
         """
         config = self._config
         authority = config.resolve_authority()
@@ -325,6 +354,8 @@ class ArkSetupProbe:
             origin=origin,
             redirect_uri=origin + (config.callback_path or "/signin-oidc"),
             post_logout_redirect_uri=signed_out,
+            response_mode=str(response_mode or config.response_mode or "").strip().lower()
+            or PROVIDER_DECIDES,
             discovery_url=self.discovery_url(authority) if authority else "",
             is_authenticated=is_authenticated,
             signed_in_as=signed_in_as,
@@ -340,6 +371,7 @@ class ArkSetupProbe:
             model.discovery_ok = True
         except Exception as error:
             model.discovery_error = str(error)
+            note_failure(error, _log)
 
         return model
 

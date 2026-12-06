@@ -26,6 +26,9 @@
   "type": "module",
   "main": "./src/index.js",
   "types": "./types/index.d.ts",
+  "bin": {
+    "ark-doctor": "./src/support/ark-doctor.js"
+  },
   "exports": {
     ".": {
       "types": "./types/index.d.ts",
@@ -34,6 +37,10 @@
     "./express": {
       "types": "./types/index.d.ts",
       "default": "./src/express.js"
+    },
+    "./support": {
+      "types": "./types/support.d.ts",
+      "default": "./src/support/index.js"
     },
     "./package.json": "./package.json"
   },
@@ -57,7 +64,8 @@
     "example:api": "node examples/api-server.js",
     "example:device": "node examples/device-flow.js",
     "example:setup": "node examples/setup-check.js",
-    "example:switch": "node examples/account-switch.js"
+    "example:switch": "node examples/account-switch.js",
+    "doctor": "node src/support/ark-doctor.js"
   },
   "dependencies": {},
   "devDependencies": {

@@ -352,6 +352,7 @@ as facts to cite, not prose to read.
 | [`Ark.oAuth.Oidc/Ark.Client.Web`](Ark.oAuth.Oidc/Ark.Client.Web) | Reference client app — **the shape to copy** | not published | `README.md` |
 | [`Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart`](Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart) | Zero-config IdP host: `AddArkIdp()` + `UseArkIdp()`, wizard on first run | not published | — |
 | [`Samples/Idp-Server/Ark.oAuth.Oidc.Host`](Samples/Idp-Server/Ark.oAuth.Oidc.Host) | IdP host configured through appsettings | not published | — |
+| [`agents/agent-002-support`](agents/agent-002-support) | **Ark Support**: the lexicon of known issues, the matching rules, checks, and the Agent Skill `ark-idp-support` | inside every package | `README.md`, `MATCHING.md`, `skills/ark-idp-support/SKILL.md` |
 | [`site/`](site) | The project site (GitHub Pages) and [`llms.txt`](site/llms.txt) | Pages | `README.md` |
 
 Reading order inside a package: **`AI-PROMPT.md`** (rules, capability map, decision guide) →
@@ -1027,8 +1028,12 @@ the switch an automatic redirect rather than a button (an unmapped next user wou
 **Prompt**
 
 ```text
-Ark sign-in is failing with <exact error / page text / auth_error value>. Diagnose before changing
-code. First run the setup probe (.NET ArkSetupProbe.ProbeAsync, Python auth.setup_model() or
+Ark sign-in is failing with <exact error / page text / auth_error value / address in the address bar /
+HTTP status>. Diagnose before changing code. First match what was seen against the support lexicon:
+`ark-doctor "<text>" --status <n>` (Python, Node), ArkSupport.Diagnose (.NET), the MCP tool
+support_diagnose on the IdP, or agents/agent-002-support/skills/ark-idp-support/scripts/diagnose.py.
+For a confident match, run its confirm steps and apply only the fix that is mine to make; never
+anything it lists under "avoid". If nothing matches, run the setup probe (.NET ArkSetupProbe.ProbeAsync, Python auth.setup_model() or
 client.check_setup(), Node examples/setup-check.js) and compare its output with the client record on
 the IdP. Check, in order: (1) authority equals the discovery document's issuer exactly, tenant segment
 included; (2) the redirect URI the app sends is registered byte for byte, and so is the post-logout
@@ -1050,6 +1055,13 @@ to one version. Tell me which check failed and the smallest fix. Do not weaken v
 | Python/Node: "could not be matched to a request" | Callback landed on another instance; use a shared session store |
 | Signed out, next sign-in is silent | Only the local session was ended — sign out of the provider too |
 | No refresh token | `offline_access` not requested or not whitelisted |
+| The application host's own **403** at `/signin-oidc?code=…&iss=https://…`, deployed only, nothing in the app's log | A firewall in front of the application reads `iss` (RFC 9207) as a link to another site. On the IdP: console → the client → Policy → **Sign-in answer: Form post** (no redeploy), or `ResponseMode` / `response_mode` / `responseMode` = `form_post` in the application. Never remove `iss` |
+| `invalid_request`: "this client is registered for response_mode X; the request asked for Y" | The client has a Sign-in answer registered and the application names another: remove the application's setting, or upgrade a Python, Node, Rust or browser client of 2.4.9 or earlier (they always name `query`) |
+
+**The full list is the support lexicon**, [`agents/agent-002-support`](agents/agent-002-support/README.md):
+every known issue as a record (what it is taken for, cause, confirm steps, fix and who makes it,
+what to avoid), matched deterministically from what was seen. The same answers come from every
+client library, the IdP's console **Support** page, its MCP tools and an Agent Skill for coding agents.
 
 Deeper: each package's `TROUBLESHOOTING.md`, and [GETTINGSTARTED.md §9](GETTINGSTARTED.md#9-troubleshooting).
 

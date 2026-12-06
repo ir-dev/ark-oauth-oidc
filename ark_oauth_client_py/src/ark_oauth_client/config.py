@@ -16,11 +16,20 @@ from urllib.parse import urlsplit
 
 from .errors import ArkConfigError
 
-__all__ = ["ArkConfig", "normalize_config", "DEFAULT_SCOPES", "AUTH_METHODS"]
+__all__ = [
+    "ArkConfig",
+    "normalize_config",
+    "resolve_response_mode",
+    "DEFAULT_SCOPES",
+    "AUTH_METHODS",
+    "RESPONSE_MODES",
+]
 
 DEFAULT_SCOPES: Tuple[str, ...] = ("openid", "profile", "email", "offline_access")
 
 AUTH_METHODS = ("client_secret_basic", "client_secret_post", "private_key_jwt", "none")
+
+RESPONSE_MODES = ("query", "fragment", "form_post")
 
 _LOOPBACK = {"localhost", "127.0.0.1", "::1", "[::1]"}
 
@@ -60,6 +69,30 @@ def require_https_authority(authority: str, require_https: bool = True) -> str:
     return resolved
 
 
+def resolve_response_mode(value: Any) -> Optional[str]:
+    """
+    ``response_mode`` as it is sent, or ``None`` when the application named none.
+
+    Unset is the default and means the parameter is left out of the request. The provider then
+    answers in the mode registered for the client, so its operator can move an application from the
+    callback URL to a form post (the way past a firewall that refuses ``iss=https://…`` in a query
+    string) without the application being redeployed. An application that names a mode keeps
+    getting exactly that one, and is refused by a provider whose registration says another.
+
+    Anything unknown is refused here, at start-up, because a typing mistake would otherwise only
+    show as a sign-in that the provider turns down.
+    """
+    if value is None or not str(value).strip():
+        return None
+    mode = str(value).strip().lower()
+    if mode not in RESPONSE_MODES:
+        raise ArkConfigError(
+            f"ark_oauth_client: 'response_mode' is '{value}'; the server supports query, "
+            "fragment and form_post."
+        )
+    return mode
+
+
 @dataclass(frozen=True)
 class PrivateKeyJwt:
     """The signing key for the ``private_key_jwt`` client assertion (OIDC Core §9)."""
@@ -83,7 +116,10 @@ class ArkConfig:
     post_logout_redirect_uri: Optional[str] = None
     scopes: Tuple[str, ...] = DEFAULT_SCOPES
     audience: Optional[str] = None
-    response_mode: str = "query"
+    #: How the provider hands the sign-in back: ``query``, ``form_post`` or ``fragment``. ``None``,
+    #: the default, sends no ``response_mode`` at all, and the provider then uses the mode
+    #: registered for this client (``query`` where none is). See :func:`normalize_config`.
+    response_mode: Optional[str] = None
     use_par: bool = False
     prompt: Optional[str] = None
     acr_values: Optional[str] = None
@@ -122,7 +158,7 @@ def normalize_config(
     post_logout_redirect_uri: Optional[str] = None,
     scopes: Optional[Sequence[str]] = None,
     audience: Optional[str] = None,
-    response_mode: str = "query",
+    response_mode: Optional[str] = None,
     use_par: bool = False,
     prompt: Optional[str] = None,
     acr_values: Optional[str] = None,
@@ -210,11 +246,7 @@ def normalize_config(
     if post_logout_redirect_uri:
         _require_absolute_url(post_logout_redirect_uri, "post_logout_redirect_uri")
 
-    if response_mode not in ("query", "fragment", "form_post"):
-        raise ArkConfigError(
-            f"ark_oauth_client: 'response_mode' is '{response_mode}'; the server supports query, "
-            "fragment and form_post."
-        )
+    mode = resolve_response_mode(response_mode)
 
     extras: Dict[str, str] = dict(extra_authorization_params or {})
 
@@ -228,7 +260,7 @@ def normalize_config(
         post_logout_redirect_uri=post_logout_redirect_uri,
         scopes=tuple(scopes) if scopes else DEFAULT_SCOPES,
         audience=audience,
-        response_mode=response_mode,
+        response_mode=mode,
         use_par=use_par,
         prompt=prompt,
         acr_values=acr_values,

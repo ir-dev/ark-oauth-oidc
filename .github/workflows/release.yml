@@ -138,6 +138,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "how=$how" >> "$GITHUB_OUTPUT"
 
+      # Every client library and the agent skill carry a copy of the support lexicon
+      # (agents/agent-002-support). A copy that differs from its source would ship answers that
+      # differ by language, so a release stops here until `scripts/support.sh sync` is committed.
+      - name: The support lexicon's copies match their source
+        run: scripts/support.sh check
+
       - name: Not released yet
         env:
           GH_TOKEN: ${{ github.token }}
@@ -247,6 +253,12 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: 10.0.x
+
+      # The lexicon against its rules, and every shared case against the .NET matcher both
+      # packages compile and against the agent skill's script. The other libraries run the same
+      # cases in their own test suites.
+      - name: Support lexicon checks
+        run: scripts/support.sh verify
 
       # Each project is named explicitly: a plain-SDK project added later defaults IsPackable to
       # true and would otherwise ship a junk package. --source replaces Ark.oAuth.Oidc/nuget.config,

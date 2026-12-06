@@ -17,6 +17,8 @@ import {
   unprotectState
 } from './access.js';
 import { DENIED_PAGE_CSP, SIGN_OUT_PAGE_CSP, renderAccessDeniedPage, renderSignOutPage } from './denied-page.js';
+import { RELAY_MARKER, RELAY_PAGE_CSP, canRelay, renderRelayPage } from './relay-page.js';
+import { supportHint } from './support/hint.js';
 import {
   MemorySessionStore,
   appendCookie,
@@ -43,7 +45,8 @@ import {
  *
  *  * the login transaction — `state`, `nonce` and the PKCE verifier, stored server-side, one per
  *    concurrent sign-in, so two tabs do not overwrite each other;
- *  * the callback checks, in the order that makes them meaningful;
+ *  * the callback checks, in the order that makes them meaningful, on an answer that arrives in
+ *    the query string or in a form post, whichever the provider was told to use;
  *  * silent refresh shortly before the access token expires, serialised per session, because this
  *    server rotates refresh tokens and treats a reused one as theft of the whole family;
  *  * sign-out that actually ends the session — the refresh token revoked at the provider, the
@@ -87,12 +90,18 @@ function redirect(res, location) {
  * Reads a urlencoded POST body when no body parser has already done it, and keeps only string
  * values: `express.urlencoded({ extended: true })` turns `state[]=x` into an array, and nothing in
  * this protocol is anything but a string.
+ *
+ * An empty `req.body` is not proof that a parser read the form. Express 4's `express.json()` leaves
+ * `{}` on a request it did not parse, and taken at its word that made every form-post callback an
+ * empty one. So an empty object counts only when the parser marked the request as read (`_body`)
+ * or the stream has in fact been read to its end.
  */
 async function readForm(req) {
   let body = req.body;
-  if (!body || typeof body !== 'object') {
+  const parsed = body && typeof body === 'object' && (req._body === true || req.readableEnded === true || Object.keys(body).length > 0);
+  if (!parsed) {
     body = {};
-    if ((req.headers?.['content-type'] ?? '').includes('application/x-www-form-urlencoded')) {
+    if (req.readableEnded !== true && (req.headers?.['content-type'] ?? '').includes('application/x-www-form-urlencoded')) {
       const chunks = [];
       let size = 0;
       for await (const chunk of req) {
@@ -142,17 +151,12 @@ export function arkExpress(options = {}) {
   const configuredCallbackPath =
     callbackPath ?? (client.config.redirectUri ? new URL(client.config.redirectUri).pathname : '/signin-oidc');
 
-  const cookieDefaults = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/', ...cookieOptions };
+  // Where the relay page posts to: the callback as the browser addresses it. That is the path of
+  // the configured redirect URI when there is one, which stays right behind a proxy that strips a
+  // prefix before the request reaches this process. A path only, from configuration only.
+  const relayAction = client.config.redirectUri ? new URL(client.config.redirectUri).pathname : configuredCallbackPath;
 
-  // A form_post callback is a cross-site POST, and a browser does not send a SameSite=Lax (or
-  // Strict) cookie with one. The callback would never find its login transaction, and every sign-in
-  // would fail with "could not be matched to a request from this browser".
-  if (client.config.responseMode === 'form_post' && String(cookieDefaults.sameSite).toLowerCase() !== 'none') {
-    throw new ArkConfigError(
-      "arkExpress: responseMode 'form_post' needs cookie: { sameSite: 'None', secure: true }. The provider posts the callback " +
-        'cross-site, and a browser withholds a SameSite=Lax cookie from that request. Or leave responseMode at query.'
-    );
-  }
+  const cookieDefaults = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/', ...cookieOptions };
 
   // Refreshes in flight, keyed by session id. With rotation on, two requests refreshing the same
   // session at once would present the same refresh token twice — which the server reads as theft
@@ -188,6 +192,9 @@ export function arkExpress(options = {}) {
   const redirectUriFor = (req) => client.config.redirectUri ?? absolute(req, configuredCallbackPath);
 
   function fail(req, res, next, error) {
+    // A cause the support lexicon knows is named in the log and left on the error as `support`.
+    // What the browser gets below is what it always got.
+    supportHint(error, { logger: client.config.logger });
     if (onError) return onError(error, req, res, next);
     if (errorPath) return redirect(res, `${errorPath}?auth_error=${encodeURIComponent(error.message)}`);
     send(res, error instanceof ArkOAuthError && error.status === 403 ? 403 : 400, `Sign-in failed: ${error.message}`);
@@ -196,6 +203,9 @@ export function arkExpress(options = {}) {
   // ---------------------------------------------------------------
   // session
   // ---------------------------------------------------------------
+
+  /** Whether the request brought the session cookie at all, whatever it holds. */
+  const carriesSessionCookie = (req) => Object.hasOwn(parseCookies(req.headers?.cookie), cookieName);
 
   async function loadSession(req) {
     const cookies = parseCookies(req.headers?.cookie);
@@ -295,6 +305,19 @@ export function arkExpress(options = {}) {
       params = req.method === 'POST' ? await readForm(req) : Object.fromEntries(urlOf(req).searchParams);
     } catch (error) {
       return fail(req, res, next, error);
+    }
+
+    // A form post from the provider's page is a cross-site POST, and a browser sends no
+    // SameSite=Lax cookie with one, so the session that holds this sign-in cannot be found yet. The
+    // answer is handed back to the browser to post again from this origin, where the cookie rides
+    // along. Once only: the second POST is marked, and a marked one is never relayed whatever it
+    // carries. A request that does bring the cookie is not relayed either; if its sign-in is gone,
+    // that is the ordinary failure below.
+    if (req.method === 'POST' && !Object.hasOwn(params, RELAY_MARKER) && !carriesSessionCookie(req) && canRelay(params)) {
+      return send(res, 200, renderRelayPage(relayAction, params), {
+        type: 'text/html; charset=utf-8',
+        headers: { 'Content-Security-Policy': RELAY_PAGE_CSP, 'Referrer-Policy': 'no-referrer' }
+      });
     }
 
     const { id, data } = await loadSession(req);

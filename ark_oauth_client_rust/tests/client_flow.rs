@@ -636,3 +636,213 @@ async fn check_setup_reports_a_scope_the_tenant_does_not_publish() {
     );
     assert_eq!(report["signing_keys"][0]["kid"], "key-1");
 }
+
+// -------------------------------------------------------------------------------------------------
+// the response mode
+// -------------------------------------------------------------------------------------------------
+
+fn client_asking_for(idp: &FakeIdp, response_mode: &str) -> ArkOAuthClient {
+    ArkOAuthClient::new(ArkOptions {
+        authority: idp.issuer.clone(),
+        client_id: CLIENT_ID.into(),
+        client_secret: Some(CLIENT_SECRET.into()),
+        redirect_uri: Some(REDIRECT.into()),
+        response_mode: response_mode.into(),
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+fn register_mode(idp: &FakeIdp, mode: &str) {
+    idp.with(|s| s.clients.get_mut(CLIENT_ID).unwrap().response_mode = Some(mode.into()));
+}
+
+#[tokio::test]
+async fn no_response_mode_is_sent_by_default_and_an_explicit_one_is() {
+    let idp = FakeIdp::start().await;
+
+    // The default names none, so the provider's registration for the client decides.
+    let (tx, _) = authorize(&idp, &client(&idp)).await;
+    assert!(!tx.url.contains("response_mode"), "{}", tx.url);
+    assert!(!idp.last_authorize().contains_key("response_mode"));
+
+    for mode in ["query", "form_post"] {
+        let tx = client_asking_for(&idp, mode)
+            .create_authorization_url(AuthorizationUrlOptions::default())
+            .await
+            .unwrap();
+        idp.visit(&tx.url).await;
+        assert_eq!(idp.last_authorize()["response_mode"], mode);
+    }
+
+    // The setting is the one way to name a mode: an extra parameter cannot slip one in, with
+    // the setting empty or set.
+    let extra: std::collections::BTreeMap<String, String> =
+        [("response_mode".to_string(), "fragment".to_string())].into();
+    let tx = client(&idp)
+        .create_authorization_url(AuthorizationUrlOptions {
+            extra: extra.clone(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(!tx.url.contains("response_mode"), "{}", tx.url);
+    let tx = client_asking_for(&idp, "query")
+        .create_authorization_url(AuthorizationUrlOptions {
+            extra,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(tx.url.contains("response_mode=query"), "{}", tx.url);
+    assert!(!tx.url.contains("fragment"), "{}", tx.url);
+
+    // Anything this client could not receive is refused when it is built.
+    for mode in ["fragment", "web_message"] {
+        let error = ArkOAuthClient::new(ArkOptions {
+            authority: idp.issuer.clone(),
+            client_id: CLIENT_ID.into(),
+            response_mode: mode.into(),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert!(matches!(error, ArkError::Config(_)), "{error}");
+        assert!(
+            error
+                .to_string()
+                .starts_with(&format!("ark_oauth_client: 'response_mode' is '{mode}'; ")),
+            "{error}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_mode_registered_for_the_client_answers_a_request_that_names_none() {
+    let idp = FakeIdp::start().await;
+    register_mode(&idp, "form_post");
+    let client = client(&idp);
+    let tx = client
+        .create_authorization_url(AuthorizationUrlOptions::default())
+        .await
+        .unwrap();
+
+    // The provider's page posts the answer; the same checks apply to it however it arrived.
+    let (action, fields) = idp.authorize_form_post(&tx.url).await;
+    assert_eq!(action, REDIRECT);
+    let params: HashMap<String, String> = fields.into_iter().collect();
+    assert_eq!(params["state"], tx.state);
+    assert_eq!(params["iss"], idp.issuer);
+    let tokens = client.handle_callback(&params, &tx, None).await.unwrap();
+    assert_eq!(tokens.subject().as_deref(), Some("alice-sub"));
+
+    // Registered for query, the same request is answered in the query string, as it always was.
+    register_mode(&idp, "query");
+    let (tx, params) = authorize(&idp, &client).await;
+    assert!(client.handle_callback(&params, &tx, None).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_mode_other_than_the_registered_one_is_refused_and_the_error_names_the_known_issue() {
+    let idp = FakeIdp::start().await;
+    register_mode(&idp, "form_post");
+    let client = client_asking_for(&idp, "query");
+    let tx = client
+        .create_authorization_url(AuthorizationUrlOptions::default())
+        .await
+        .unwrap();
+    // Refused in the registered mode, never answered in the one asked for.
+    let (_, fields) = idp.authorize_form_post(&tx.url).await;
+    let params: HashMap<String, String> = fields.into_iter().collect();
+    assert!(!params.contains_key("code"));
+    let error = client
+        .handle_callback(&params, &tx, None)
+        .await
+        .unwrap_err();
+
+    // The error is what it always was: the provider's code and its description, word for word.
+    assert_eq!(error.oauth_error(), Some("invalid_request"), "{error}");
+    assert!(
+        error.to_string().starts_with(
+            "invalid_request: this client is registered for response_mode form_post; the request \
+             asked for query."
+        ),
+        "{error}"
+    );
+    // And beside it, what the support lexicon knows about that text.
+    let known = error.support().expect("the lexicon knows this refusal");
+    assert_eq!(known.id, "response-mode-not-allowed-for-client");
+    assert_eq!(known.confidence, "high");
+    assert!(!known.fix.is_empty());
+    assert_eq!(
+        ark_oauth_client::support::hint_line(&known),
+        format!("ark-support: {}: {}.", known.id, known.title)
+    );
+
+    // Registered the other way round, the refusal comes back in the query string.
+    register_mode(&idp, "query");
+    let client = client_asking_for(&idp, "form_post");
+    let tx = client
+        .create_authorization_url(AuthorizationUrlOptions::default())
+        .await
+        .unwrap();
+    let callback = idp.authorize(&tx.url).await;
+    let error = client
+        .handle_callback(&ArkOAuthClient::read_callback_params(&callback), &tx, None)
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("registered for response_mode query; the request asked for form_post"),
+        "{error}"
+    );
+    assert!(error.support().is_some());
+
+    // Most failures are not a known issue, and say so by saying nothing.
+    let mismatch = client
+        .handle_callback(
+            &HashMap::from([("state".to_string(), "not-ours".to_string())]),
+            &tx,
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(mismatch, ArkError::Callback(_)), "{mismatch}");
+    assert_eq!(mismatch.support(), None);
+}
+
+#[tokio::test]
+async fn check_setup_shows_the_response_mode_and_flags_one_the_provider_does_not_list() {
+    let idp = FakeIdp::start().await;
+    let has_mode_problem = |report: &serde_json::Value| {
+        report["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p.as_str().unwrap().contains("response_mode"))
+    };
+
+    let report = client(&idp).check_setup(None).await;
+    assert_eq!(report["response_mode"], "provider decides");
+    assert!(!has_mode_problem(&report), "{report}");
+
+    let asking = client_asking_for(&idp, "form_post");
+    let report = asking.check_setup(None).await;
+    assert_eq!(report["response_mode"], "form_post");
+    assert!(!has_mode_problem(&report), "{report}");
+
+    // A provider that lists its modes and not this one. Raised only because one was asked for.
+    idp.with(|s| s.response_modes_supported = vec!["query".into()]);
+    let report = asking.check_setup(None).await;
+    assert!(
+        report["problems"].as_array().unwrap().iter().any(|p| {
+            p.as_str()
+                .unwrap()
+                .starts_with("The provider does not support response_mode 'form_post'")
+        }),
+        "{report}"
+    );
+    let report = client(&idp).check_setup(None).await;
+    assert_eq!(report["response_mode"], "provider decides");
+    assert!(!has_mode_problem(&report), "{report}");
+}

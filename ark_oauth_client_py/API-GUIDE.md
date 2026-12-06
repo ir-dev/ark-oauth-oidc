@@ -23,7 +23,9 @@ Exact public API (import root `ark_oauth_client`, Flask helpers `ark_oauth_clien
 `require_scopes(*scopes)`, `switch_user(return_url=None, login_hint=None)`,
 `sign_out_everywhere(return_url=None)`, `sign_out_locally(return_url=None)`,
 `denied_account() -> ArkDeniedAccount | None`, `setup_model() -> ArkSetupModel` (its
-`post_logout_redirect_uri` is the address `/logout` sends). Properties:
+`post_logout_redirect_uri` is the address `/logout` sends). The callback path answers GET and POST:
+a POST that carries no session cookie (a cross-site form post) is answered once with the relay page
+(`ArkCallbackRelay`), whose own POST carries the cookie. Properties:
 `client -> ArkOAuthClient`, `login_path`, `callback_path`, `logout_path`, `store`, `config`, `switch`,
 `events`, `probe`, `client_credentials`, `registration`, `onboarding`.
 
@@ -80,7 +82,8 @@ existing `appsettings.json` loads unchanged.
 | `client_id` | — | **Required.** |
 | `client_secret` | — | Omit for public clients (SPA/native/CLI); PKCE is always sent. |
 | `scopes` | `openid profile email offline_access` | `offline_access` earns the refresh token. |
-| `callback_path` | `/signin-oidc` | Do not add a view here. |
+| `callback_path` | `/signin-oidc` | Do not add a view here. Answers GET and POST. |
+| `response_mode` | `None` | `query`, `form_post` or `fragment` (`ResponseMode` binds too; also a kwarg). `None`: **no `response_mode` is sent**, the provider answers in the mode registered for the client (`query` where none is). An unknown value raises `ArkConfigError` at construction. Set it only when needed: a provider refuses a mode other than the registered one. |
 | `post_logout_redirect_uri` | — | Absolute sign-out return address, sent with every sign-out. Unset: `{origin}/` from `/logout`, `{origin}{returnUrl}` from `/ark/sign-out` / `ark_sign_out_everywhere`. Register what is sent. |
 | `signed_out_callback_path` | `/signout-callback-oidc` | The .NET handler's path. **Not used by the Flask integration**, which neither serves nor sends it. `ArkSetupProbe.probe()` reports `{origin}` + this only when given no other address. |
 | `signed_out_redirect_uri` | — | Where `/logout` lands when the provider has no `end_session_endpoint`. |
@@ -156,12 +159,14 @@ authority, `private_key_jwt` with no key, `client_secret` with `token_endpoint_a
 ## Non-browser helpers
 
 **`ArkSetupProbe(config, **http)`**: `probe(*, origin, is_authenticated=False, signed_in_as=None,
-auth_error=None, post_logout_redirect_uri=None) -> ArkSetupModel` (`post_logout_redirect_uri`: the
+auth_error=None, post_logout_redirect_uri=None, response_mode=None) -> ArkSetupModel` (`post_logout_redirect_uri`: the
 address the app really sends; else `config.post_logout_redirect_uri`, else `origin` +
 `signed_out_callback_path`; `ArkFlask.setup_model()` passes what `/logout` sends); `read_metadata(authority=None) -> ArkProviderMetadata`;
 `read_trusted_metadata(authority=None)` (the same, refused unless https and the issuer asked for);
 static `discovery_url(authority)`. **`ArkSetupModel`** signals: `discovery_ok`, `discovery_error`,
 `issuer_mismatch`, `unsupported_scopes`, `redirect_uri`, `post_logout_redirect_uri`,
+`response_mode` (`"provider decides"` when the app names none), `unsupported_response_mode` (the named
+mode when the provider does not list it, else `None`),
 `supports_dynamic_registration`, `supports_client_credentials`, `is_authenticated`, `signed_in_as`,
 `tenant_id`, `admin_console_url`, `integration_page_url`, endpoint properties, `to_dict()`.
 **`ArkProviderMetadata`** mirrors the discovery document (`issuer`, endpoints, `*_supported`, `.parse`).
@@ -202,6 +207,37 @@ default. `create_session_id()`, `sign_session_id(id, secret)`, `unsign_session_i
 | `ArkCallbackError` | Response not tied to a request this client started | Treat as CSRF / mix-up. |
 | `ArkNetworkError` | Call did not complete | Retry with backoff. |
 
+Every `ArkError` has `.support`: the Ark Support match (a dict: `id`, `title`, `confidence`, `cause`,
+`confirm`, `fix`, …) when a failed sign-in callback or discovery lookup is a known issue for certain,
+else `None`. The same failure logs one warning: `ark-support: <id>: <title>. Run: ark-doctor --skill <id>`.
+
+## Ark Support (`ark_oauth_client.support`, command `ark-doctor`)
+
+A lexicon of known issues shipped in the package (`support/lexicon.json`, generated: do not edit) and
+a deterministic matcher: no network, no clock, no configuration.
+
+| Signature | Returns |
+|---|---|
+| `support.diagnose(text, status=None, library=None, max=5) -> dict` | `{"lexicon_version": int, "matches": [match, …]}`, best first; `matches` is `[]` when nothing fits. `library` (`server`, `dotnet`, `python`, `node`, `browser`, `rust`) is **not defaulted**. A match: `id`, `title`, `confidence` (`high`/`medium`/`low`), `score`, `area`, `side`, `severity`, `looks_like`, `cause`, `confirm`, `probe`, `fix`, `avoid`, `standards`, `docs`. |
+| `support.format_report(report, library=None) -> str` | The report as text; with a library, only its settings (and the server's). |
+| `support.skills() -> list[dict]` / `support.skill(id) -> dict | None` | The lexicon's skills, as written there. |
+| `support.lexicon_version() -> dict` | `{"version": int, "updated": "YYYY-MM-DD"}`. |
+| `support.probe_callback(redirect_uri, issuer, *, timeout=10.0) -> dict` | `{"probe": "callback-query-url", "blocked": True/False/None, "with_link": status, "without_link": status, "skill": id or None, "note": str}`. Two GETs, redirects not followed. `ValueError` unless both are http(s). |
+
+`ark-doctor "<what you saw>" [--status N] [--library L] [--json]` (text also from stdin; `--library`
+defaults to `python`, `any` for all), `ark-doctor --list [--json]`, `ark-doctor --skill <id> [--json]`,
+`ark-doctor probe-callback <redirect_uri> <issuer> [--json]`. Exit 0 found, 1 nothing matched / unknown
+skill / probe got no answer, 2 usage. Also `python -m ark_oauth_client.support`.
+
+## The form-post relay (`ArkCallbackRelay`)
+
+For a callback written by hand on `ArkOAuthClient`; the Flask integration does this itself.
+`ArkCallbackRelay.wanted(method, form, *, has_cookie) -> bool` (a POST, no `ark_relay` field, none of
+the cookies the sign-in in progress is found through, no value over 4096 characters),
+`ArkCallbackRelay.build(action, form) -> str` (`action`: the callback's own path, never from `Host`),
+`ArkCallbackRelay.HEADERS` (send all four), `.CONTENT_TYPE`, `.FIELDS`, `.MARKER` (`ark_relay`),
+`.MAX_VALUE_LENGTH`, `.MAX_BODY_BYTES`.
+
 ## Low-level (rarely needed)
 
 `decode_jwt`, `verify_jwt`, `verify_signature`, `validate_claims`, `validate_token_hashes`, `sign_jwt`;
@@ -210,6 +246,7 @@ default. `create_session_id()`, `sign_session_id(id, secret)`, `unsign_session_i
 `left_half_hash`, `random_token`; `MetadataResolver`, `ArkDiscoveryCache`, `discovery_urls`,
 `JwksCache`; `ArkJwt.decode_payload`, `ArkJson.prettify`, `ArkClaimReader`; `ArkConfig`,
 `normalize_config`, `DEFAULT_SCOPES`, `PrivateKeyJwt`; `ArkCert`, `AUser`, `AUserInfo`.
+`handle_callback(params, …)` takes the query of a GET or the form of a POST: read both.
 
 > Note: `use_legacy_flow` is accepted for configuration parity with .NET but the legacy cookie/bearer
 > middleware is **not implemented** here — the standard flow is the only supported one.

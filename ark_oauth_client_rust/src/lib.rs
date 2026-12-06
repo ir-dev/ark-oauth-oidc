@@ -46,6 +46,7 @@ pub mod pkce;
 pub mod probe;
 pub mod session;
 pub mod settings;
+pub mod support;
 pub mod tokens;
 pub mod user;
 
@@ -59,8 +60,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub use access::{
     ArkAccessDeniedContext, ArkAccessDeniedPage, ArkAccessDeniedReasons, ArkAccessDeniedState,
     ArkAccessEvaluationContext, ArkAccessGate, ArkAccountSwitchOptions, ArkChallengeProperties,
-    ArkClientEvents, ArkDeniedAccount, ArkItems, ArkRequestInfo, ArkResponse, ArkSignOutPage,
-    local_or_default,
+    ArkClientEvents, ArkDeniedAccount, ArkFormPostRelay, ArkItems, ArkRequestInfo, ArkResponse,
+    ArkSignOutPage, local_or_default,
 };
 pub use auth_config::ArkAuthConfig;
 pub use client::{
@@ -87,5 +88,9 @@ pub use session::{
     MemorySessionStore, SessionStore, create_session_id, sign_session_id, unsign_session_id,
 };
 pub use settings::{ArkLiveSettings, ArkSettingsFn, ArkSettingsSource, SharedSettings};
+pub use support::{
+    ArkSupportFix, ArkSupportMatch, ArkSupportReport, ArkSupportSignal, ArkSupportSkill,
+    ArkSupportStep, diagnose, format_report, lexicon_updated, lexicon_version, skill, skills,
+};
 pub use tokens::TokenSet;
 pub use user::ArkUser;

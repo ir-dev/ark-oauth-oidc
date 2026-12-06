@@ -5,11 +5,37 @@
  * the source carries. Everything below mirrors src/ exactly; when one changes, so does the other.
  */
 
+import type { ArkSupportMatch } from './support.js';
+
+/**
+ * Ark Support: the lexicon of known issues and the matcher over it. The same module as
+ * `ark-oauth-client-node/support`, and `npx ark-doctor` from a shell.
+ */
+export * as support from './support.js';
+export type {
+  ArkSupportLibrary,
+  ArkSupportSignal,
+  ArkSupportStep,
+  ArkSupportFix,
+  ArkSupportSkill,
+  ArkSupportMatch,
+  ArkSupportReport,
+  ArkDiagnoseOptions,
+  ArkCallbackProbeResult
+} from './support.js';
+
 // =====================================================================
 // errors
 // =====================================================================
 
-export class ArkError extends Error {}
+export class ArkError extends Error {
+  /**
+   * The known issue this failure fits, when the support lexicon is sure of one (a `high` match):
+   * filled in where the library reports a failed sign-in callback or a failed discovery, and
+   * named in the log as `ark-support: <id>: <title>. Run: ark-doctor --skill <id>`. Null otherwise.
+   */
+  support: ArkSupportMatch | null;
+}
 export class ArkConfigError extends ArkError {}
 export class ArkNetworkError extends ArkError {}
 export class ArkCallbackError extends ArkError {}
@@ -38,7 +64,17 @@ export class ArkOAuthError extends ArkError {
 // =====================================================================
 
 export type TokenEndpointAuthMethod = 'client_secret_basic' | 'client_secret_post' | 'private_key_jwt' | 'none';
+/**
+ * How the provider hands the sign-in answer back. `query`: in the callback URL. `form_post`: in
+ * the body of a POST the browser makes from the provider's page. `fragment`: after the `#`, which
+ * never reaches a server, so it is of no use to `arkExpress`.
+ */
 export type ResponseMode = 'query' | 'fragment' | 'form_post';
+
+/** Where the one-line support hints go. `console` fits, and so does any logger with `warn`. */
+export interface ArkLogger {
+  warn(message: string): void;
+}
 
 export interface PrivateKeyJwtOptions {
   /** A PEM string, a JWK object, or a node:crypto KeyObject. */
@@ -71,7 +107,20 @@ export interface ArkClientOptions {
   /** Expected `aud` when verifying access tokens in an API. */
   audience?: string | null;
 
-  responseMode?: ResponseMode;
+  /**
+   * Leave it unset (the default) and no `response_mode` is sent: the provider answers the way its
+   * operator registered for this client ("Sign-in answer" in the console), and with `query` where
+   * nothing is registered. The callback of `arkExpress` accepts either, so the answer can be moved
+   * into a form post at the provider without redeploying this application.
+   *
+   * Set it and exactly that is sent. The provider refuses a request that names a mode other than
+   * the one registered for the client (`invalid_request`).
+   *
+   * `form_post` is the way past a web application firewall that answers the callback with its own
+   * 403 because `iss` in the query string is a link to another host (ModSecurity "Off-Domain
+   * Reference/Link", OWASP CRS 931130).
+   */
+  responseMode?: ResponseMode | null;
   /** Send authorization parameters over the back channel (RFC 9126). */
   usePar?: boolean;
   prompt?: string | null;
@@ -92,6 +141,11 @@ export interface ArkClientOptions {
   jwksMinRefreshIntervalMs?: number;
   fetch?: typeof fetch;
   roleClaim?: string;
+  /**
+   * Where a failure the support lexicon recognises is named, in one line at warning level.
+   * Default `console`. `null` or `false` for silence; the match is on the error as `support` either way.
+   */
+  logger?: ArkLogger | null | false;
 }
 
 export type ArkResolvedConfig = Readonly<Required<Pick<ArkClientOptions, 'clientId'>> & Record<string, unknown>> & {
@@ -102,6 +156,9 @@ export type ArkResolvedConfig = Readonly<Required<Pick<ArkClientOptions, 'client
   redirectUri: string | null;
   postLogoutRedirectUri: string | null;
   scopes: readonly string[];
+  /** Null when unset: no `response_mode` is sent and the provider decides. */
+  responseMode: ResponseMode | null;
+  logger: ArkLogger | null;
 };
 
 export function normalizeConfig(options: ArkClientOptions): ArkResolvedConfig;
@@ -288,6 +345,7 @@ export interface AuthorizationUrlOptions {
   state?: string;
   nonce?: string;
   redirectUri?: string;
+  /** For this request only. Unset: the configured one, or none at all. */
   responseMode?: ResponseMode;
   prompt?: string;
   loginHint?: string;
@@ -326,6 +384,8 @@ export interface ArkSetupReport {
   scopes: string[];
   redirectUri: string | null;
   postLogoutRedirectUri: string | null;
+  /** The `response_mode` that is sent, or `provider decides` when none is. */
+  responseMode: ResponseMode | 'provider decides';
   origin: string | null;
   tenantId: string;
   /** The tenant's admin console, where the client is registered. */
@@ -632,7 +692,13 @@ export interface ArkExpressOptions extends Partial<ArkClientOptions> {
   /** Signs the session cookie. At least 16 characters, and the same value across every instance. */
   secret: string;
   loginPath?: string;
-  /** Defaults to the path of `redirectUri`, or /signin-oidc. */
+  /**
+   * Defaults to the path of `redirectUri`, or /signin-oidc. The callback takes the answer from the
+   * query string of a GET or from the form body of a POST, whatever `responseMode` says. A form
+   * post that arrives without the session cookie (the provider's page posts cross-site, and a
+   * browser withholds a SameSite=Lax cookie from that) is answered once with a small page that
+   * posts the same values again from this origin.
+   */
   callbackPath?: string;
   logoutPath?: string;
   /** Defaults to an in-process Map. Supply a shared store for more than one instance. */

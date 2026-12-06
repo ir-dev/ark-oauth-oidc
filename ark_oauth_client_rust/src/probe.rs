@@ -26,6 +26,9 @@ pub struct ArkSetupModel {
     pub role_claim_type: String,
     /// The absolute redirect URI this app sends. Register it exactly.
     pub redirect_uri: String,
+    /// How the sign-in is asked to come back: `query`, `form_post`, or `provider decides` when
+    /// the application names no mode and the client's registration settles it.
+    pub response_mode: String,
     pub post_logout_redirect_uri: String,
     pub origin: String,
     pub discovery_ok: bool,
@@ -45,6 +48,9 @@ pub struct ArkSetupModel {
     pub unsupported_scopes: Vec<String>,
     /// The provider does not advertise S256, which this client always sends.
     pub pkce_unsupported: bool,
+    /// The application asks for a response mode the provider does not list. Never set when the
+    /// application names none.
+    pub response_mode_unsupported: bool,
     pub is_authenticated: bool,
     pub signed_in_as: Option<String>,
 }
@@ -133,6 +139,11 @@ impl ArkSetupProbe {
         let config = self.settings.current();
         let authority = config.resolve_authority();
         let origin = origin.trim_end_matches('/').to_string();
+        let asked_mode = config
+            .response_mode
+            .as_deref()
+            .map(|mode| mode.trim().to_ascii_lowercase())
+            .filter(|mode| !mode.is_empty());
         let mut model = ArkSetupModel {
             authority: authority.clone(),
             client_id: config.client_id.clone(),
@@ -147,6 +158,9 @@ impl ArkSetupProbe {
                 .clone()
                 .filter(|r| !r.trim().is_empty())
                 .unwrap_or_else(|| format!("{origin}{}", config.resolve_callback_path())),
+            response_mode: asked_mode
+                .clone()
+                .unwrap_or_else(|| "provider decides".into()),
             post_logout_redirect_uri: format!(
                 "{origin}{}",
                 config.resolve_signed_out_callback_path()
@@ -193,6 +207,10 @@ impl ArkSetupProbe {
                         .code_challenge_methods_supported
                         .iter()
                         .any(|m| m == "S256");
+                model.response_mode_unsupported = asked_mode.as_ref().is_some_and(|mode| {
+                    !provider.response_modes_supported.is_empty()
+                        && !provider.response_modes_supported.contains(mode)
+                });
                 model.issuer = provider.issuer;
                 model.authorization_endpoint = provider.authorization_endpoint;
                 model.token_endpoint = provider.token_endpoint;

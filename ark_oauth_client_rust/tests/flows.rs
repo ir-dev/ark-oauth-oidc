@@ -222,6 +222,22 @@ async fn the_probe_pairs_configuration_with_discovery() {
     );
     assert_eq!(model.unsupported_scopes, vec!["not.published"]);
     assert!(model.registration_endpoint.is_some());
+    // No mode named: the client's registration at the provider settles it, and nothing is flagged.
+    assert_eq!(model.response_mode, "provider decides");
+    assert!(!model.response_mode_unsupported);
+
+    let mut asking = ArkAuthConfig::new(idp.issuer.clone(), CLIENT_ID);
+    asking.response_mode = Some("form_post".into());
+    let model = ArkSetupProbe::new(asking.clone())
+        .probe("http://127.0.0.1:3000", false, None)
+        .await;
+    assert_eq!(model.response_mode, "form_post");
+    assert!(!model.response_mode_unsupported);
+    idp.with(|s| s.response_modes_supported = vec!["query".into()]);
+    let model = ArkSetupProbe::new(asking)
+        .probe("http://127.0.0.1:3000", false, None)
+        .await;
+    assert!(model.response_mode_unsupported);
 
     let wrong = ArkSetupProbe::new(ArkAuthConfig::new(format!("{}/", idp.base), CLIENT_ID));
     let model = wrong.probe("http://127.0.0.1:3000", false, None).await;

@@ -290,6 +290,30 @@
                     <div class="ark-check"><input type="checkbox" id="cl-refresh_token_rotation" /><label for="cl-refresh_token_rotation">refresh_token_rotation</label></div>
                 </div>
             </div>
+            <div class="ark-field">
+                <label for="cl-response_mode">Sign-in answer (response_mode)</label>
+                <select id="cl-response_mode">
+                    <option value="">The application decides</option>
+                    <option value="form_post">Form post: in the body of a POST</option>
+                    <option value="query">Query string: in the callback URL</option>
+                    <option value="fragment">Fragment: after # in the URL (browser apps)</option>
+                </select>
+                <div class="ark-note">
+                    How the answer to a sign-in reaches the application's redirect URI. Left to
+                    the application, it is the query string unless the application asks otherwise.
+                    Choose <b>Form post</b> when people land on a <b>403</b> from the application's
+                    web server straight after signing in: every answer carries
+                    <code>iss=https://…</code>, this server's address, and a firewall in front of the
+                    application can take that for an attack. As a form post the same answer is not in
+                    the URL. Choose <b>Fragment</b> for an application that runs in the browser only.
+                    An application that asks for a different mode is then refused, with a message
+                    naming both. Applications on Ark's client libraries accept a form post without
+                    being told: .NET in every version, Python, Node and Rust from the release that
+                    added this setting. Earlier versions of the Python, Node, Rust and browser libraries
+                    ask for the query string by name: upgrade such an application before choosing
+                    another answer here, or every sign-in to it is refused.
+                </div>
+            </div>
         </fieldset>
 
         <fieldset>

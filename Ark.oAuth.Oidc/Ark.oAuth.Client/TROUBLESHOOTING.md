@@ -6,8 +6,12 @@
 
 # Ark.oAuth.Client — troubleshooting matrix
 
-Diagnose against the actual behaviour of this package. The fastest general diagnostic is a
-`ArkSetupProbe.ProbeAsync(HttpContext)` page (see [`AI-RECIPES.md`](AI-RECIPES.md) recipe 8).
+Diagnose against the actual behaviour of this package. Start with the support lexicon, which holds
+every row below and the provider's, as records a program can match:
+`Ark.oAuth.Support.ArkSupport.Diagnose(text, status, "dotnet")` with what was seen, word for word
+(README, *When something goes wrong*). No match means nothing known fits. The fastest general
+diagnostic after that is a `ArkSetupProbe.ProbeAsync(HttpContext)` page (see
+[`AI-RECIPES.md`](AI-RECIPES.md) recipe 8); its `Diagnosis` runs the lexicon over the page's errors.
 
 ## Sign-in / configuration
 
@@ -19,6 +23,7 @@ Diagnose against the actual behaviour of this package. The fastest general diagn
 | `invalid_scope` | Requesting a scope not whitelisted on the client record | `ProbeAsync` → `UnsupportedScopes` | Add the scope to the client on the provider, or remove it from `Scopes` | Assuming unknown scopes are silently dropped — they are rejected |
 | "Cannot redirect to the authorization endpoint, the configuration may be missing or invalid" | Mixed `Microsoft.IdentityModel.*` versions (Protocols 7.x + Tokens 8.x) | `dotnet list package --include-transitive \| grep IdentityModel` | Pin the whole graph to `8.23.0` (as the package does) | Letting a transitive dep pull IdentityModel 7.x |
 | Sign-in redirect throws an exception page | Provider unreachable / wrong port / untrusted dev cert | `ProbeAsync` → `DiscoveryError` names which | Fix the provider URL/cert; for local http set `RequireHttpsMetadata=false` | Leaving `RequireHttpsMetadata=false` in production |
+| After signing in at the provider, `/signin-oidc?code=…&state=…&iss=https://…` answers **403** with the web server's own page (IIS "403 - Forbidden: Access is denied.", nginx/Apache "403 Forbidden"). Works on localhost; private window makes no difference | A web application firewall in front of the application refuses a query string that links to another host. `iss` (RFC 9207) is the provider's address, so every sign-in carries one. ModSecurity "Off-Domain Reference/Link" (OWASP CRS 931130 and the rule sets derived from it) | The application logs nothing for the request. `curl -i "https://{app}/?x=https://example.com"` → 403, `curl -i "https://{app}/?x=example.com"` → 200 | Have the provider's operator set the client's **Sign-in answer** to *Form post* in the console: no redeploy, any version of this package. Or set `"ResponseMode": "form_post"` (2.4.9 and earlier: `services.PostConfigure<OpenIdConnectOptions>(ArkOidcClient.OidcScheme, o => o.ResponseMode = "form_post")`). Or switch that one rule off for the host. `ArkSupportProbes.ProbeCallbackAsync` confirms it | Removing or renaming `iss`; turning the whole firewall off; looking for the cause in claims or the access mapping |
 | The callback path 404s or loops | A controller action/route was added at `CallbackPath` | Search for a route at `/signin-oidc` | Remove the route — the OIDC handler owns that path | Mapping anything at the callback path |
 | Failed callback shows a raw error instead of a page | No `AuthErrorPath` handling | Failed callbacks redirect to `AuthErrorPath` with `?auth_error=…` | Read `?auth_error` on the `AuthErrorPath` page | Assuming an exception is thrown |
 

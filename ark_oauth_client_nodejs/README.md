@@ -26,6 +26,7 @@ npm install ark-oauth-client-node
 - [What it implements](#what-it-implements)
 - [Configuration](#configuration)
 - [The middleware](#the-middleware)
+- [Behind a web application firewall](#behind-a-web-application-firewall)
 - [Account switching on a shared browser](#account-switching-on-a-shared-browser)
 - [Loading appsettings.json](#loading-appsettingsjson)
 - [Protecting an API](#protecting-an-api)
@@ -36,6 +37,7 @@ npm install ark-oauth-client-node
 - [Errors](#errors)
 - [Registering the client](#registering-the-client)
 - [Security notes](#security-notes)
+- [When something goes wrong](#when-something-goes-wrong)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
 
@@ -121,7 +123,7 @@ Only `authority` and `clientId` are required; `redirectUri` too for interactive 
 | `scopes` | `openid profile email offline_access` | `offline_access` is what earns a refresh token |
 | `audience` | `null` | Expected `aud` when verifying access tokens in an API. `null`: the one the provider publishes for the tenant |
 | `usePar` | `false` | Push authorization parameters over the back channel |
-| `responseMode` | `query` | `query`, `fragment` or `form_post` |
+| `responseMode` | unset | Unset: no `response_mode` is sent and the provider answers the way its operator registered for this client (`query` where nothing is registered). `query`, `fragment` or `form_post`: exactly that is sent. See [Behind a web application firewall](#behind-a-web-application-firewall) |
 | `prompt`, `acrValues`, `extraAuthorizationParams` | — | Passed through to `/authorize` |
 | `clockToleranceSeconds` | `60` | Leeway on `exp`, `nbf` and `iat` |
 | `requireHttps` | `true` | Only ever `false` for local development |
@@ -130,6 +132,7 @@ Only `authority` and `clientId` are required; `redirectUri` too for interactive 
 | `metadataTtlMs`, `jwksTtlMs` | `300000` | Cache lifetimes, matching the server's `max-age=300` |
 | `jwksMinRefreshIntervalMs` | `10000` | How soon an unseen `kid` may trigger another JWKS fetch |
 | `fetch` | global | Inject your own for tracing, proxies or tests |
+| `logger` | `console` | Where a failure the support lexicon recognises is named, in one line (`logger.warn`). `null` for silence. See [When something goes wrong](#when-something-goes-wrong) |
 
 Mistakes here are caught at construction, not at a user's sign-in: a `redirectUri` with a fragment,
 a plain-http authority, `private_key_jwt` with no key, a `clientSecret` alongside
@@ -207,9 +210,54 @@ access-denied page with a way out; for anything else, an RFC 6750 `insufficient_
 | `accountSwitch` | all off | See [below](#account-switching-on-a-shared-browser) |
 | `events` | `{}` | `onEvaluateAccess`, `onAccessDenied` |
 
-`responseMode: 'form_post'` is a cross-site POST, which a browser sends without a `SameSite=Lax`
-cookie; the middleware refuses to start with that combination rather than fail every sign-in. Use
-`cookie: { sameSite: 'None', secure: true }` with it, or stay on the default `query`.
+The callback takes the sign-in answer from the query string of a GET or from the form body of a
+POST, whatever `responseMode` says. Nothing has to be configured for a form post, and the cookie
+stays `SameSite=Lax`: see the next section.
+
+---
+
+## Behind a web application firewall
+
+Every answer to a sign-in carries `iss`, the provider's address
+([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)), so the callback is
+`/signin-oidc?code=…&state=…&iss=https://idp.example.com/my_idp`. A firewall that takes a link to
+another host in a query string for remote file inclusion (ModSecurity's "Off-Domain Reference/Link"
+rule: OWASP CRS 931130 and the rule sets derived from it) answers that request with its own **403**,
+before the application sees it. It happens only where the application and the provider are on
+different hosts, never on localhost, and in every browser. The application logs nothing.
+
+The fix is `response_mode=form_post`: the provider returns the same values in the body of a POST to
+the same callback, which those rules do not read as a link. There are two ways to get it, and the
+redirect URI stays the same in both:
+
+- **From the provider's console, without redeploying anything.** The operator sets the client's
+  *Sign-in answer* to *Form post* (Clients → the client → Policy). This library names no response
+  mode unless you set one, so the provider's choice applies at the next sign-in.
+- **From the application.** Set `responseMode: 'form_post'`. The provider refuses a request that
+  names a mode other than the one registered for the client, so set this only where the client is
+  registered for `form_post` or for nothing.
+
+The alternative is to switch that one rule off for the application's host. Do not leave `iss` out
+or rename it: it is what tells the application which provider answered.
+
+**How the form post is received.** The provider's page posts to the callback from another site, and
+a browser sends no `SameSite=Lax` cookie with such a request, so the session that holds the sign-in
+in progress is not there yet. The callback answers that first POST with a small page ("Signing you
+in…") that posts the same values again. The second POST comes from the application's own origin, the
+cookie rides along, and the sign-in completes with every check a GET gets: `state`, `iss`, nonce,
+PKCE. The page carries only the fields of a sign-in answer, escaped, under a Content-Security-Policy
+that allows its one line of script by hash, and it has a **Continue** button for a browser in which
+that script does not run. A cookie set to `SameSite=None; Secure` arrives with the first POST, and
+then there is no relay. Earlier releases refused to start with `form_post` and a `Lax` cookie; that
+refusal is gone.
+
+Two things to know if the application has middleware of its own in front of `arkExpress`: a body
+parser is fine (the form is read from `req.body` when one has parsed it), and a same-origin or CSRF
+check has to let the callback path through, because the first POST is cross-site by design and the
+relayed one carries `Origin: null` (the page is served with `Referrer-Policy: no-referrer`).
+
+To find out whether a host has this problem, ask it: see
+[When something goes wrong](#when-something-goes-wrong).
 
 ---
 
@@ -287,8 +335,8 @@ app.use(arkExpress({ ...ArkAuthConfig.fromMapping(settings), secret: process.env
 ```
 
 `Authority` (or `AuthServerUrl` + `TenantId`), `ClientId`, `ClientSecret`, `Scopes`, `CallbackPath`,
-`LoginPath`, `LogoutPath`, `AuthErrorPath`, `CookieName`, `RoleClaimType`, `RequireHttpsMetadata`,
-`ExpireMins`, `PostLogoutRedirectUri` and `AccountSwitch` are read. The v1 keys (`RsaPublic`,
+`ResponseMode`, `LoginPath`, `LogoutPath`, `AuthErrorPath`, `CookieName`, `RoleClaimType`,
+`RequireHttpsMetadata`, `ExpireMins`, `PostLogoutRedirectUri` and `AccountSwitch` are read. The v1 keys (`RsaPublic`,
 `Issuer`, `Tenants`, `RedirectUri`) are ignored on purpose: the redirect URI is derived from
 `CallbackPath`, as the .NET handler does.
 
@@ -458,6 +506,9 @@ authentication method the tenant does not offer, PAR required but not enabled. R
 page, or run `node examples/setup-check.js` in CI. Without it, the first symptom of any of these is
 `invalid_request` on a page a user is looking at.
 
+`report.responseMode` is the `response_mode` this application sends, or `provider decides` when it
+sends none. A mode the provider does not list is a problem only when one is set.
+
 ---
 
 ## Errors
@@ -482,6 +533,9 @@ try {
   else throw error;
 }
 ```
+
+Every error also has `support`: the known issue it fits, when the support lexicon is sure of one,
+otherwise `null`. See [When something goes wrong](#when-something-goes-wrong).
 
 ---
 
@@ -529,10 +583,104 @@ browser clients redeeming their own codes.
 - **The access check is asked again with each refresh** (`requireArkClaims`, `onEvaluateAccess`).
 - **Bodies are bounded and parameters are strings.** A callback or account form over 64 KiB is
   refused; `state` is looked up as an own property only.
+- **A form-post answer is relayed, never trusted.** The relay page writes back only `code`, `state`,
+  `iss`, `error`, `error_description`, `error_uri` and `session_state`, escaped, to the callback's own
+  path, once. Its policy allows one script by hash and a form to this origin only. A value over 4096
+  characters is not relayed. Every check is made on the second POST.
 - **Error text never reaches a header unescaped.** A forged token's `kid` cannot inject a header or
   crash the process through a `WWW-Authenticate` challenge.
 - **Extra authorization parameters cannot replace** `state`, `nonce`, the PKCE challenge or the
   redirect URI.
+
+---
+
+## When something goes wrong
+
+The package ships **Ark Support**: a lexicon of known issues, each with how to recognise it, how to
+confirm it and how to fix it, and a matcher over it. The same lexicon and the same rules are in the
+identity server and in every other Ark client library, so the answer is the same wherever you ask.
+There is no model and no network in it: paste what you saw and read the answer.
+
+From a shell, with the 403 of the section above (the address from the address bar, and the status):
+
+```bash
+npx ark-doctor "https://app.example.com/signin-oidc?code=Cr6W5_2K&state=CfDJ8Kp&iss=https%3A%2F%2Fidp.example.com%2Fmy_idp" --status 403
+```
+
+```text
+1. The sign-in callback gets a 403 from a firewall, because of iss in the query string [high] (callback-403-firewall-iss)
+   Looks like: A missing claim, a missing access mapping or a stale session: the person has just signed in and is told they are forbidden.
+   Cause: Every answer to a sign-in carries iss, the identity server's own address (RFC 9207). A web application firewall in front of the application takes a query-string value that is a link to another host for remote file inclusion (ModSecurity "Off-Domain Reference/Link", OWASP CRS 931130 and the rule sets derived from it) and answers with its own 403 before the application runs. It shows only where the application and the identity server are on different hosts.
+   Confirm: Ask the application's host for a query string that links elsewhere, and for one that does not. Run: curl -i "https://{app}/?x=https://example.com"   then   curl -i "https://{app}/?x=example.com" Expect: 403 for the first, the application's own answer for the second
+   Confirm: Send the callback values in a POST body. Run: curl -i -X POST -d "code=x&state=x&iss=https://{idp}/{tenant}" "https://{app}/signin-oidc" Expect: The application answers (a redirect to its error page), not the firewall
+   Fix (operator): Have the identity server return the sign-in in a POST body for this client. No application is redeployed where its library accepts a form post without being told (see the settings).
+      server: Console → Clients → the client → Policy → Sign-in answer: Form post (response_mode = form_post). MCP: client_update with response_mode.
+   Fix (developer): Or ask for a form post from the application itself.
+      node: responseMode: 'form_post'
+   Fix (hosting): Or switch that one rule off for the application's host. Find its id in the firewall's log for a blocked /signin-oidc request.
+   Avoid: Removing or renaming iss: it is what tells the application which identity server answered.
+   Avoid: Turning the whole firewall off.
+   Avoid: Looking for the cause in claims, the access mapping or cookies: the request never reaches the application.
+   Docs: Ark.oAuth.Oidc/Ark.oAuth.Client/README.md, Ark.oAuth.Oidc/Ark.oAuth.Client/TROUBLESHOOTING.md
+```
+
+```
+ark-doctor "<what you saw>" [--status N] [--library L] [--json]     text may also come from stdin
+ark-doctor --list [--json]                                         every known issue: id and title
+ark-doctor --skill <id> [--json]                                   one known issue in full
+ark-doctor probe-callback <redirect_uri> <issuer> [--json]         is the callback behind such a firewall?
+```
+
+`--library` says where it was seen (`server`, `dotnet`, `python`, `node`, `browser`, `rust`) and
+defaults to `node`. The exit code is 0 when something was found, 1 when nothing matched or the skill
+is unknown, 2 when the command could not be read. `--json` prints the report and nothing else.
+
+`probe-callback` settles the firewall question without anybody signing in. It asks the callback
+twice, once with the issuer as a link in the query string and once with the same text without its
+scheme, and compares the answers (two GET requests, redirects not followed, 10 seconds each):
+
+```bash
+npx ark-doctor probe-callback https://app.example.com/signin-oidc https://idp.example.com/my_idp
+```
+
+```text
+Probe callback-query-url
+   With a link in the query string: 403
+   Without one: 302
+   Blocked: yes
+   Blocked: the callback answers 403 when the query string links to the identity server and 302 when it does not. Something in front of the application refuses the link, and every sign-in answer carries one (iss).
+   Known issue: callback-403-firewall-iss. Run: ark-doctor --skill callback-403-firewall-iss
+```
+
+The same from code:
+
+```js
+import { support } from 'ark-oauth-client-node';          // or 'ark-oauth-client-node/support'
+
+const report = support.diagnose(text, { status: 403, library: 'node' });   // { lexicon_version, matches: [...] }
+console.log(support.formatReport(report, 'node'));
+
+support.skills();                    // every known issue
+support.skill('callback-403-firewall-iss');
+support.lexiconVersion();            // { version, updated }
+await support.probeCallback('https://app.example.com/signin-oidc', 'https://idp.example.com/my_idp');
+```
+
+A report's field names are the lexicon's own (`lexicon_version`, `looks_like`) in every language,
+because it is JSON that people and agents pass from one tool to the next. `diagnose` does not
+assume a library: name one to leave out the issues that cannot show there.
+
+**The library does this for you where it already reports a failure.** When the sign-in callback or
+discovery fails with something the lexicon is sure of, one line goes to `logger.warn` (`console` by
+default; at most once a minute per issue):
+
+```text
+ark-support: response-mode-not-allowed-for-client: The application asks for one response mode and its registration requires another. Run: ark-doctor --skill response-mode-not-allowed-for-client
+```
+
+and the match is on the error as `error.support`, for an `onError` handler or an error page to
+show. Nothing else about the failure changes: its class, message, status and redirect are what they
+were.
 
 ---
 
@@ -543,7 +691,9 @@ browser clients redeeming their own codes.
 | `redirect_uri does not match a registered value` | The registered value differs by a character — scheme, port, trailing slash. Matching is exact, with one carve-out for loopback ports |
 | Sign-in fails as though the password were wrong | The user has no access mapping to this client |
 | The next person at a shared browser is signed in as the previous one | SSO. Turn on `accountSwitch.requireArkClaims`; the access-denied page offers `prompt=login` |
-| `responseMode 'form_post' needs cookie: { sameSite: 'None' … }` at startup | See [Middleware options](#middleware-options) |
+| After signing in at the provider, `/signin-oidc?code=…&state=…&iss=https://…` answers **403** with the web server's own page; works on localhost; the application logs nothing | A web application firewall refuses a query string that links to another host, and `iss` is one. Have the operator set the client's *Sign-in answer* to *Form post*, or set `responseMode: 'form_post'`. Confirm with `npx ark-doctor probe-callback <redirect_uri> <issuer>`. See [Behind a web application firewall](#behind-a-web-application-firewall) |
+| `invalid_request: this client is registered for response_mode X; the request asked for Y.` | The application names one response mode and the provider's registration requires another. Remove `responseMode` (the provider then decides), or set it to X |
+| `responseMode 'form_post' needs cookie: { sameSite: 'None' … }` at startup | A release before the relay page. Upgrade: the refusal is gone and nothing has to be configured |
 | `this sign-in could not be matched to a request from this browser` | The login expired (10 minutes), or the process restarted with the in-memory store |
 | `invalid_grant` on the second refresh | A retired refresh token was presented; the family is revoked. Always store what a refresh returns |
 | `the provider … identifies itself as '…'` | `authority` is not the issuer. It is `{BaseUrl}/{TenantId}`, tenant id included |
@@ -555,7 +705,7 @@ browser clients redeeming their own codes.
 ## Development
 
 ```bash
-npm test          # 135 tests, no install required
+npm test          # no install required
 ```
 
 The suite runs against `test/stub-idp.js`, an in-process stand-in for the Ark server that mirrors

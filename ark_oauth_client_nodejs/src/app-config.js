@@ -22,6 +22,7 @@ const KEYS = new Map([
   ['scopes', 'scopes'],
   ['postlogoutredirecturi', 'postLogoutRedirectUri'],
   ['callbackpath', 'callbackPath'],
+  ['responsemode', 'responseMode'],
   ['loginpath', 'loginPath'],
   ['logoutpath', 'logoutPath'],
   ['autherrorpath', 'errorPath'],

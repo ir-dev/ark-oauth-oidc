@@ -6,8 +6,10 @@ paths under ``/{tenant}/oauth2/…``, RS256 with a ``kid`` and two published key
 ``at+jwt`` access tokens carrying ``ark_claims``, ID tokens with ``at_hash``/``c_hash``, ``iss`` on
 the authorization response (RFC 9207), refresh-token rotation where replaying a retired token
 revokes the family, RFC 6749 §5.2 error bodies with the right status codes, ``updated_at`` as a
-number, and RP-initiated logout that redirects only to a registered address and only on a verified
-``id_token_hint`` or a confirmation.
+number, RP-initiated logout that redirects only to a registered address and only on a verified
+``id_token_hint`` or a confirmation, and a response mode that can be registered per client: it
+answers a request that names none, refuses one that names another, and for ``form_post`` is a page
+whose form posts the answer to the redirect URI.
 
 The tests are only worth as much as this file's fidelity, so where it differs from the server it
 does so by being stricter, never by being more forgiving.
@@ -23,7 +25,7 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 from cryptography.hazmat.primitives.asymmetric import rsa
 
@@ -90,6 +92,9 @@ class StubIdp:
         #: Return addresses registered for sign-out, matched byte for byte as the server does. The
         #: Flask test client's origin is http://localhost, and test_client.py uses port 9999.
         returns = ["http://localhost/", "http://127.0.0.1:9999/"]
+        #: A client record may also hold "response_mode" (the console's "Sign-in answer"): query,
+        #: form_post or fragment. Absent, as on every client until an operator sets one, the
+        #: request decides, and query is the answer when the request names none either.
         self.clients: Dict[str, Any] = clients or {
             "web-app": {
                 "secret": None,
@@ -289,21 +294,70 @@ class StubIdp:
         if query.get("code_challenge_method") != "S256":
             raise _OAuthFailure("invalid_request", "PKCE with S256 is required", 400)
 
+        # The mode the request names, else the one registered for the client, else query.
+        redirect_uri = query.get("redirect_uri") or ""
+        state = query.get("state", "")
+        requested = query.get("response_mode")
+        registered = self.clients[client_id].get("response_mode")
+        mode = requested or registered or "query"
+        refusal = None
+        if mode not in ("query", "fragment", "form_post"):
+            refusal = "unsupported response_mode."
+        elif registered and mode != registered:
+            # Refused, never answered in the mode asked for, and the refusal goes back in the
+            # registered mode: the operator registered it because the other one does not arrive.
+            refusal = (
+                f"this client is registered for response_mode {registered}; the request asked for "
+                f"{mode}. Remove the response mode from the application's settings, or change the "
+                "client's Sign-in answer."
+            )
+        if refusal:
+            values = {"error": "invalid_request", "error_description": refusal}
+            if state:
+                values["state"] = state
+            values["iss"] = self.issuer
+            return self._respond(handler, redirect_uri, registered or "query", values)
+
         code = uuid.uuid4().hex
         self.codes[code] = {
             "client_id": client_id,
-            "redirect_uri": query.get("redirect_uri"),
+            "redirect_uri": redirect_uri,
             "code_challenge": query.get("code_challenge"),
             "nonce": query.get("nonce"),
             "scope": query.get("scope", ""),
             "auth_time": int(time.time()),
         }
-        location = (
-            f"{query.get('redirect_uri')}?code={code}"
-            f"&state={query.get('state', '')}&iss={self.issuer}"
-        )
+        self._respond(handler, redirect_uri, mode, {"code": code, "state": state, "iss": self.issuer})
+
+    def _respond(
+        self, handler: BaseHTTPRequestHandler, redirect_uri: str, mode: str, values: Dict[str, str]
+    ) -> None:
+        """The authorization response, in the query string, the fragment, or a form that posts it."""
+        if mode == "form_post":
+            inputs = "".join(
+                f'<input type="hidden" name="{html.escape(k)}" value="{html.escape(v)}">'
+                for k, v in values.items()
+            )
+            page = (
+                '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+                "<title>Signing you in…</title></head>"
+                '<body onload="document.forms[0].submit()"><p>Signing you in…</p>'
+                f'<form method="post" action="{html.escape(redirect_uri)}">{inputs}'
+                '<noscript><button type="submit">Continue</button></noscript></form></body></html>'
+            ).encode("utf-8")
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/html; charset=utf-8")
+            handler.send_header("Cache-Control", "no-store")
+            handler.send_header("Content-Length", str(len(page)))
+            handler.end_headers()
+            handler.wfile.write(page)
+            return
+
+        # Percent-encoded as the server encodes it, so that iss arrives as iss=https%3A%2F%2F….
+        encoded = urlencode(values, quote_via=quote, safe="")
+        separator = "#" if mode == "fragment" else "&" if "?" in redirect_uri else "?"
         handler.send_response(302)
-        handler.send_header("Location", location)
+        handler.send_header("Location", f"{redirect_uri}{separator}{encoded}")
         handler.send_header("Content-Length", "0")
         handler.end_headers()
 

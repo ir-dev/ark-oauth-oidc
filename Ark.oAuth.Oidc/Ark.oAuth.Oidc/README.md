@@ -442,6 +442,46 @@ be read and edited on disk; the served copies always come from the assembly.
 The v1 console at `/oauth/{tenant}/v1/server/{client_id}/manage` is still served for existing
 deployments and is no longer developed.
 
+### How a sign-in is answered: a client's response mode
+
+A client's **Policy** holds **Sign-in answer** (`response_mode`): *The application decides* (the
+default), *Form post*, *Query string* or *Fragment*. Registered, it is the mode used for a sign-in that
+names none, and a sign-in that names another is refused (`invalid_request`, in the registered mode,
+naming both). Also `response_mode` on `client/upsert` and `provision/client`, and MCP `client_update`.
+
+Its main use: people land on a **403 from the application's web server straight after signing in**.
+Every answer carries `iss`, this server's address ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)),
+so the callback is `/signin-oidc?code=…&iss=https://…`, and a web application firewall in front of the
+application can take a link to another host in a query string for an attack (ModSecurity "Off-Domain
+Reference/Link", OWASP CRS 931130 and the rule sets derived from it). The application logs nothing,
+because the request never reaches it. Set *Form post* and the same answer travels in a POST body: no
+application is redeployed, because Ark's server-side client libraries name no mode unless told to and
+read either (`Ark.oAuth.Client` in every version; Python, Node and Rust from the release that added
+this setting; earlier versions of those name `query`, so upgrade them first). A browser-only
+application gets *Fragment*. The same firewall in front of *this* server refuses a URL `client_id`
+(MCP clients) on `/authorize`; there the rule has to be switched off for the server's host.
+
+This is within the standards: `form_post`, `query` and `fragment` are the registered response modes,
+the per-client default is extension client metadata (RFC 7591), a request that names the registered
+mode or none behaves exactly as specified, and `iss` is never dropped.
+
+## Support: known issues, recognised
+
+Most failures around sign-in are one of a known set, and most look like something else. The package
+carries a **lexicon** of them and a matcher over it ([agent 002](../../agents/agent-002-support/README.md)):
+paste what was seen, get the cause, a way to confirm it, the fix and who makes it. It is
+deterministic (no model, no network) and says so when nothing known fits.
+
+| Where | |
+|---|---|
+| Console | **Support**, `/{tenant_id}/admin/support` (operator). Choose the client it happened with and the answer includes what the server sees of its registration and of the request: forwarded headers not applied, plain http, a `BaseUrl` that differs from the host |
+| Management API | `POST /api/oauth/v1/support/diagnose` `{ "text", "status", "library", "tenant_id", "client_id" }`; `GET …/support/skills`, `…/skills/{id}`, `…/lexicon`, `…/check?tenant_id=&client_id=` |
+| MCP | `support_diagnose` and `support_skills`, at every level ([MCP.md](MCP.md)) |
+| Client libraries | The same lexicon: `ArkSupport.Diagnose` (.NET), `ark-doctor` (Python, Node), `diagnose` (browser, Rust) |
+| Coding agents | The Agent Skill `agents/agent-002-support/skills/ark-idp-support` |
+
+What is pasted is matched in memory and is neither stored nor logged. Nothing runs until it is asked.
+
 ## Webhooks
 
 Opt-in, with one line beside the server's own registration:

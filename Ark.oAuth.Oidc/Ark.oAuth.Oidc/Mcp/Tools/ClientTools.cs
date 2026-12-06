@@ -13,7 +13,8 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
         public const string Instructions =
             "You are at one application of an identity server. whoami says who you are here and what you may do.\n" +
             "A signed-in person sees their own profile, access and sessions (my_*). The application itself, and its administrators, see its people and registration and may change " +
-            "them when the token carries mcp.manage. Anything beyond this application is done at the tenant's endpoint.";
+            "them when the token carries mcp.manage. Anything beyond this application is done at the tenant's endpoint." +
+            "\nWhen something fails and nobody can say why (a 403 or 500 after signing in, an error page, a refused request): support_diagnose with the exact text and address, before guessing. It knows the issues that are usually mistaken for something else.";
 
         const ArkMcpRole Admin = ArkMcpRole.ClientAdmin;
 
@@ -196,6 +197,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
                 }
             });
             tools.Add(CommonTools.Audit(Admin));
+            tools.AddRange(CommonTools.SupportTools());
             return tools;
         }
 

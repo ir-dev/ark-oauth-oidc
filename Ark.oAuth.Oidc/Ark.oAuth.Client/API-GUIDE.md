@@ -59,6 +59,7 @@ Standard-flow properties (the ones you set):
 | `SignedOutCallbackPath` | `string?` | `/signout-callback-oidc` | Register it too. |
 | `SignedOutRedirectUri` | `string?` | `/` | |
 | `AuthErrorPath` | `string?` | `/` | Failed callbacks redirect here with `?auth_error=…`. |
+| `ResponseMode` | `string?` | unset | Unset: the request names no `response_mode` and the provider decides (the client's *Sign-in answer* in the console, else the query string); the callback reads either. `query` or `form_post`: named on the request, and refused by a provider whose client is registered for another. Anything else throws at start-up. `form_post` where a firewall refuses the callback URL because it carries `iss=https://…` (README, *Behind a web application firewall*). |
 | `RequireHttpsMetadata` | `bool` | `true` | Only relax for local http dev. |
 | `CookieName` | `string?` | `ark_auth` | |
 | `RoleClaimType` | `string?` | `role` | `ark_claims` are projected onto this claim type, at sign-in and again with each token refresh. |
@@ -67,7 +68,7 @@ Standard-flow properties (the ones you set):
 | `AccountSwitch` | `ArkAccountSwitchOptions` | see below | Shared-browser recovery. |
 | `UseLegacyFlow` | `bool` | `false` | Legacy cookie/bearer middleware. **Migration aid only.** |
 
-**Methods:** `string ResolveAuthority()`, `List<string> ResolveScopes()`.
+**Methods:** `string ResolveAuthority()`, `List<string> ResolveScopes()`, `string ResolveResponseMode()`.
 
 Legacy-only properties (present for old appsettings; ignore for new code): `Issuer`, `RsaPublic`, `LogoutUri`, `RedirectUri`, `RedirectRelative`, `AuthServerUrl`, `RouteKey`, `TenantId`,
 `Domain`, `Suffix`, `tenants` (`Dictionary<string, ArkCert>`).
@@ -139,6 +140,27 @@ Constants: `PromptItem = "ark:prompt"`, `LoginHintItem = "ark:login_hint"`, `Max
 (`List<string>`), `RedirectUri`, `PostLogoutRedirectUri`, `SupportsDynamicRegistration`,
 `SupportsClientCredentials`, `IsAuthenticated`, `SignedInAs`, `TenantId`, `AdminConsoleUrl`,
 `IntegrationPageUrl`, plus the provider fields (`Issuer`, `TokenEndpoint`, …).
+
+`ResponseMode` (`string?`, null when the application names none), `UnsupportedResponseMode`,
+`Diagnosis` (`ArkSupportReport?`: what the support lexicon makes of `AuthError` and `DiscoveryError`).
+`ArkSetupProbe.ProbeCallbackAsync(redirectUri)` runs the callback check below with the configured Authority.
+
+## Support (`Ark.oAuth.Support.ArkSupport`, `ArkSupportProbes`, `ArkSupportHints`)
+
+The lexicon of known issues and its matcher. Deterministic: no model, no network, no configuration.
+
+| Member | Returns |
+|---|---|
+| `ArkSupport.Diagnose(text, status = null, library = null, max = 5)` | `ArkSupportReport` `{ LexiconVersion, Matches }`; each `ArkSupportMatch` has `Id`, `Title`, `Confidence` (`high`/`medium`/`low`), `Score`, `Area`, `Side`, `Severity`, `LooksLike`, `Cause`, `Confirm`, `Probe`, `Fix` (`Who`, `Do`, `Settings` per library), `Avoid`, `Standards`, `Docs`. Empty `Matches` = nothing known fits |
+| `ArkSupport.Format(report, library = null)` | The report as text for a person |
+| `ArkSupport.Skills`, `ArkSupport.Skill(id)` | Every skill; one, or null |
+| `ArkSupport.Json` | `JsonSerializerOptions` that write a report in the snake_case every Ark library uses |
+| `ArkSupport.LexiconVersion`, `LexiconUpdated`, `LexiconJson()` | The shipped lexicon |
+| `ArkSupportProbes.ProbeCallbackAsync(redirectUri, issuer)` | `ArkCallbackProbe` `{ Probe, Blocked (bool?), WithLink, WithoutLink, Skill, Note }`: whether something in front of the callback refuses `iss` because it is a link. Two GETs, nothing signed in. Throws `ArgumentException` for a non-http(s) address |
+| `ArkSupportHints.For(text, status = null)` | The `high` match for a failure's text, or null. Never throws |
+
+Use `library: "dotnet"` to see this package's settings in each fix. An application that also references
+`Ark.oAuth.Oidc` has the same types there under `Ark.oAuth.Oidc.Support`: import one namespace, not both.
 
 **`ArkProviderMetadata`**: `Issuer`, `AuthorizationEndpoint`, `TokenEndpoint`, `UserInfoEndpoint`,
 `EndSessionEndpoint`, `JwksUri`, `RegistrationEndpoint`, `DeviceAuthorizationEndpoint`,

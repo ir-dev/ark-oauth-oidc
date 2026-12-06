@@ -759,6 +759,9 @@
         FLAG_FIELDS.forEach(function (f) { field(f).checked = !!editing[f]; });
         field("application_type").value = editing.application_type || "web";
         field("token_endpoint_auth_method").value = editing.token_endpoint_auth_method || "client_secret_basic";
+        // A page from before the field existed has no such element: the save then leaves it out,
+        // and the server keeps what is stored.
+        if (field("response_mode")) field("response_mode").value = editing.response_mode || "";
 
         field("redirect_uris").value = listOf(editing, "redirect_uris").join("\n");
         field("post_logout_redirect_uris").value = listOf(editing, "post_logout_redirect_uris").join("\n");
@@ -813,6 +816,8 @@
         FLAG_FIELDS.forEach(function (f) { out[f] = field(f).checked; });
         out.application_type = field("application_type").value;
         out.token_endpoint_auth_method = field("token_endpoint_auth_method").value;
+        // "" is "the application decides"; leaving the property out would mean "unchanged".
+        if (field("response_mode")) out.response_mode = field("response_mode").value;
 
         setList(out, "redirect_uris", lines(field("redirect_uris").value));
         setList(out, "post_logout_redirect_uris", lines(field("post_logout_redirect_uris").value));

@@ -30,6 +30,12 @@ namespace Ark.oAuth
         /// <summary>This application's own origin, i.e. what it presents as an <c>Origin</c> header.</summary>
         public string Origin { get; set; } = "";
 
+        /// <summary>
+        /// The response mode this application names on a sign-in (<c>query</c> or
+        /// <c>form_post</c>), or null when it names none and the provider decides.
+        /// </summary>
+        public string? ResponseMode { get; set; }
+
         // ---- what the provider says about itself ------------------------------------------
 
         public bool DiscoveryOk { get; set; }
@@ -57,6 +63,27 @@ namespace Ark.oAuth
         public List<string> UnsupportedScopes => DiscoveryOk && ScopesSupported.Count > 0
             ? Scopes.Where(s => !ScopesSupported.Contains(s, StringComparer.OrdinalIgnoreCase)).ToList()
             : new List<string>();
+
+        /// <summary>Set when this app names a response mode the provider does not advertise.</summary>
+        public bool UnsupportedResponseMode => DiscoveryOk && ResponseMode != null
+            && Provider.ResponseModesSupported.Count > 0
+            && !Provider.ResponseModesSupported.Contains(ResponseMode, StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// What the support lexicon makes of <see cref="DiscoveryError"/> and
+        /// <see cref="AuthError"/>: the known issues they fit, each with its cause and its fix.
+        /// Null when neither is set or nothing known fits.
+        /// </summary>
+        public Ark.oAuth.Support.ArkSupportReport? Diagnosis
+        {
+            get
+            {
+                var seen = string.Join("\n", new[] { AuthError, DiscoveryError }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                if (seen.Length == 0) return null;
+                var report = Ark.oAuth.Support.ArkSupport.Diagnose(seen, library: ArkSupportHints.Library);
+                return report.Matches.Count > 0 ? report : null;
+            }
+        }
 
         /// <summary>Whether the provider offers RFC 7591 dynamic client registration.</summary>
         public bool SupportsDynamicRegistration => !string.IsNullOrEmpty(RegistrationEndpoint);

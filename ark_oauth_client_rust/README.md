@@ -31,10 +31,12 @@ claim guards. HTTP is `reqwest` with rustls, and every signature, digest and cip
 - [When the application's own session is authoritative (the kaira-kg flow)](#when-the-applications-own-session-is-authoritative-the-kaira-kg-flow)
 - [Account switching on a shared browser](#account-switching-on-a-shared-browser)
 - [Sessions and cookies](#sessions-and-cookies)
+- [Behind a web application firewall](#behind-a-web-application-firewall)
 - [The non-browser flows](#the-non-browser-flows)
 - [Using the client directly](#using-the-client-directly)
 - [Checking the setup](#checking-the-setup)
 - [Errors](#errors)
+- [When something goes wrong](#when-something-goes-wrong)
 - [Four things that cost real time](#four-things-that-cost-real-time)
 - [Coming from the .NET or Python package](#coming-from-the-net-or-python-package)
 - [Development](#development)
@@ -85,6 +87,7 @@ application's secret store, never from a tracked file.
 | OpenID Connect Core 1.0 | ID token verification: signature, `iss`, `aud`, `azp`, `exp`, `nbf`, `iat` (60 s skew), `nonce`, `at_hash`, `c_hash`, `auth_time`/`max_age` |
 | RFC 7517 JWKS | Cached, refetched on an unseen `kid`, rate-limited, with a negative cache — a two-phase key rotation needs no restart |
 | RFC 9207 `iss` | Checked on every authorization response; a missing one is refused when the provider advertises it |
+| OAuth 2.0 Form Post Response Mode | The callback reads the answer from a GET or from a POST, whichever the provider sends; `response_mode` is named only when the application asks for one |
 | RFC 9068 access tokens | `typ: at+jwt` enforced when an API verifies a token, so an ID token cannot stand in for one |
 | Refresh (RFC 6749 §6) | Rotation-aware, one refresh per session at a time, a new ID token about another subject refused, the access gate asked again |
 | Client credentials | `ArkClientCredentials` (cached per authority, client, credential and scope) and `ArkOAuthClient::client_credentials` |
@@ -124,6 +127,7 @@ let config = ark_oauth_client::ArkAuthConfig::from_mapping(&section)?;   // the 
 | `redirect_uri` | `{origin}{callback_path}` | An absolute override, e.g. behind a proxy that rewrites the host |
 | `signed_out_redirect_uri` | `/` | Where a sign-out lands with no target of its own |
 | `auth_error_path` | `/` | A failed callback lands here with `?auth_error=…` |
+| `response_mode` | unset: none is sent, the provider decides | `query` or `form_post` to ask for one by name. See [Behind a web application firewall](#behind-a-web-application-firewall) |
 | `login_path` / `logout_path` | `/login` / `/logout` | Empty turns the endpoint off |
 | `cookie_name` / `domain` | `ark_auth` / host-only | |
 | `expire_mins` | 480 | Session lifetime |
@@ -168,7 +172,7 @@ starts a sign-in. A session made under one authority or client id is dropped whe
 | Path (default) | |
 |---|---|
 | `login_path` (`/login`) | Starts a sign-in: `/login?returnTo=/somewhere` |
-| `callback_path` (`/signin-oidc`) | The authorization response: `state`, `iss`, code + PKCE, ID token, the access gate, the session |
+| `callback_path` (`/signin-oidc`) | The authorization response, by GET or by POST (`form_post`): `state`, `iss`, code + PKCE, ID token, the access gate, the session |
 | `signed_out_callback_path` (`/signout-callback-oidc`) | Back from the provider's logout |
 | `logout_path` (`/logout`) | Signs out here and at the provider; a cross-site request gets a confirmation page |
 | `account_switch.access_denied_path` (`/ark/no-access`) | The built-in access-denied page |
@@ -333,11 +337,67 @@ over plain http (`CookieSecure::Auto`): the .NET client marks its correlation co
 on `http://localhost`, and a scripted browser then drops them and every sign-in fails to correlate.
 Every other host is always `Secure`. `CookieSecure::Always` / `Never` override it.
 
+A sign-in answered by form post arrives as a POST from the provider's page, which is another site,
+and a browser sends no `SameSite=Lax` cookie with one. The cookies are not loosened for it: the
+callback answers that first POST with a small page that posts the same values again from the
+application's own origin, and the correlation cookie comes with the second one. See
+[Behind a web application firewall](#behind-a-web-application-firewall).
+
 The default `MemorySessionStore` is one process, lost on restart. For more than one instance pass
 `ArkAxumOptions::store` — anything implementing the four async methods of `SessionStore`
 (`get`, `set`, `destroy`, `touch`) over JSON values, e.g. Redis or a database table. Refreshes of one
 session are serialised within a process; across instances with rotation on, use sticky sessions, as
 in the other ports.
+
+---
+
+## Behind a web application firewall
+
+Every answer to a sign-in carries `iss`, the provider's address
+([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)), so the callback is
+`/signin-oidc?code=…&state=…&iss=https://idp.example.com/my_idp`. A firewall that takes a link to
+another host in a query string for remote file inclusion (ModSecurity's "Off-Domain Reference/Link"
+rule: OWASP CRS 931130 and the rule sets derived from it) answers that request with its own **403**,
+before the application sees it. It happens only where the application and the provider are on
+different hosts, never on localhost, and in every browser. The application logs nothing.
+
+The fix is the standard `response_mode=form_post`: the provider returns the same values in the body
+of a POST to the same callback, which those rules do not read as a link. There are two ways to get
+it, and the first needs no redeploy:
+
+- **The provider's operator sets it for the client**: console → Clients → the client → Policy →
+  **Sign-in answer: Form post**. This crate names no response mode unless the application asks for
+  one, and its callback accepts a GET or a POST whatever the settings say, so the next sign-in
+  simply arrives by POST.
+- **Or the application asks for it itself**:
+
+  ```rust
+  config.response_mode = Some("form_post".into());        // ArkAuthConfig; "ResponseMode" in appsettings.json
+  // ArkOptions { response_mode: "form_post".into(), .. } // with ArkOAuthClient directly
+  ```
+
+Do not set both to different values: the provider refuses a request that names a mode other than
+the one registered for the client (`invalid_request`, "this client is registered for response_mode
+…; the request asked for …"). Leave `response_mode` unset and the registration decides. The
+alternative to all of it is to switch that one rule off for the application's host. Do not leave
+`iss` out or rename it: it is what tells the application which provider answered.
+
+**What happens at the callback.** The provider's page posts from another site, so the browser
+leaves the `SameSite=Lax` correlation cookie behind. When a POST to the callback has no `ark_relay`
+field and does not carry the correlation cookie of its `state`, the layer answers 200 with a small
+"Signing you in…" page that posts `code`, `state`, `iss` (or `error`, `error_description`,
+`error_uri`), `session_state` and `ark_relay=1` back to the callback's own path. That POST comes
+from the application's origin, so the cookie rides along and the sign-in completes with every check
+it always had. A relayed POST is never relayed again, nothing else from the request is echoed, each
+value is escaped, and a value over 4096 characters is not relayed at all. The page is sent with
+`Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and a
+Content-Security-Policy that allows only its own one-line script, by hash; its **Continue** button
+works where an application's stricter policy stops the script. At most 64 KB of the form is read.
+
+With `ArkOAuthClient` directly, the handler is yours: read the form body of the POST into the map
+`handle_callback` takes, exactly as you read the query string of a GET. If your transaction is
+behind a `SameSite=Lax` cookie you owe the same relay, and `ArkFormPostRelay::build(path, &form)`
+with `ArkFormPostRelay::csp()` is the page this crate serves.
 
 ---
 
@@ -388,6 +448,11 @@ let tokens = client.refresh(tokens.refresh_token.as_deref().unwrap(), RefreshOpt
 let url = client.end_session_url(EndSessionOptions { id_token_hint: tokens.id_token.clone(), ..Default::default() }).await?;
 ```
 
+`handle_callback` takes the answer's parameters however they arrived: the query string of a GET, or
+the form body of a POST when the provider answers by form post. `ArkOptions::response_mode` is empty
+by default, so no `response_mode` is sent and the provider uses the mode registered for the client;
+`"query"` or `"form_post"` asks for one by name.
+
 Also: `client_credentials`, `user_info`, `revoke`, `verify_id_token`, `verify_access_token` (for an
 API: `at+jwt`, the published audience, scopes and `ark_claims`), `register_client` /
 `read_registration` / `delete_registration`, and `check_setup`.
@@ -402,7 +467,9 @@ let model = ark_request.setup_model().await;                             // ArkS
 ```
 
 Both report an issuer mismatch, a scope the tenant does not publish, a missing `S256`, and the exact
-redirect URIs to register.
+redirect URIs to register. Both show the response mode (`response_mode`: `provider decides` when
+the application names none) and flag one the provider does not list: a line in `problems`, and
+`response_mode_unsupported` on the model. Nothing is flagged when none is named.
 
 ---
 
@@ -420,6 +487,73 @@ Every fallible core call returns `ArkResult<T>` = `Result<T, ArkError>`:
 
 In the axum integration a failed callback redirects to `auth_error_path?auth_error=<message>`, as the
 .NET client does.
+
+`err.support()` is the known issue a failure is, when the support lexicon recognises its text with
+confidence (an `ArkSupportMatch`: cause, how to confirm it, the fix), and `None` otherwise. See
+[When something goes wrong](#when-something-goes-wrong).
+
+---
+
+## When something goes wrong
+
+The crate carries a lexicon of known issues, the same file as in the identity server and in every
+other client library, and a matcher over it. Paste what you saw (an error message, the address from
+the address bar, a log line, a response body) and get the cause, a way to confirm it and the fix.
+No network, no configuration, no model: the same text gives the same answer in every language.
+
+```rust
+use ark_oauth_client::support;
+
+let report = support::diagnose(
+    "https://app.example.com/signin-oidc?code=Cr6W5_2K&state=CfDJ8Kp&iss=https%3A%2F%2Fidp.example.com%2Fmy_idp",
+    Some(403),               // the HTTP status, when known
+    Some(support::LIBRARY),  // "rust": hides what cannot show in a Rust application
+    None,                    // at most 5 matches
+);
+println!("{}", support::format_report(&report, Some(support::LIBRARY)));
+```
+
+```text
+1. The sign-in callback gets a 403 from a firewall, because of iss in the query string [high] (callback-403-firewall-iss)
+   Looks like: A missing claim, a missing access mapping or a stale session: the person has just signed in and is told they are forbidden.
+   Cause: Every answer to a sign-in carries iss, the identity server's own address (RFC 9207). A web application firewall in front of the application takes a query-string value that is a link to another host for remote file inclusion (ModSecurity "Off-Domain Reference/Link", OWASP CRS 931130 and the rule sets derived from it) and answers with its own 403 before the application runs. It shows only where the application and the identity server are on different hosts.
+   Confirm: Ask the application's host for a query string that links elsewhere, and for one that does not. Run: curl -i "https://{app}/?x=https://example.com"   then   curl -i "https://{app}/?x=example.com" Expect: 403 for the first, the application's own answer for the second
+   Confirm: Send the callback values in a POST body. Run: curl -i -X POST -d "code=x&state=x&iss=https://{idp}/{tenant}" "https://{app}/signin-oidc" Expect: The application answers (a redirect to its error page), not the firewall
+   Fix (operator): Have the identity server return the sign-in in a POST body for this client. No application is redeployed where its library accepts a form post without being told (see the settings).
+      server: Console → Clients → the client → Policy → Sign-in answer: Form post (response_mode = form_post). MCP: client_update with response_mode.
+   Fix (developer): Or ask for a form post from the application itself.
+      rust: response_mode: "form_post"
+   Fix (hosting): Or switch that one rule off for the application's host. Find its id in the firewall's log for a blocked /signin-oidc request.
+   Avoid: Removing or renaming iss: it is what tells the application which identity server answered.
+   Avoid: Turning the whole firewall off.
+   Avoid: Looking for the cause in claims, the access mapping or cookies: the request never reaches the application.
+   Docs: Ark.oAuth.Oidc/Ark.oAuth.Client/README.md, Ark.oAuth.Oidc/Ark.oAuth.Client/TROUBLESHOOTING.md
+```
+
+| | |
+|---|---|
+| `support::diagnose(text, status, library, max)` | The report: `lexicon_version` and `matches`, best first, each with `id`, `title`, `confidence` (`high`, `medium`, `low`), `score`, `looks_like`, `cause`, `confirm`, `fix`, `avoid`, `docs`. It serialises to the same JSON in every Ark library. `library` is not assumed: pass `support::LIBRARY` for something seen in a Rust application, `None` for something pasted from anywhere |
+| `support::format_report(&report, library)` | The text above. With a library, each fix shows that library's setting; without, every library's |
+| `support::skills()` / `support::skill(id)` | Every known issue, or one by its id |
+| `support::lexicon_version()` / `lexicon_updated()` | Which lexicon this build carries |
+| `support::diagnose_skills(&skills, …)` | The same matcher over known issues of your own, in the lexicon's shape |
+
+The same functions are exported from the crate root (`ark_oauth_client::diagnose`, …). Nothing
+matched is an empty `matches`: it never guesses.
+
+**Hints in the log.** When a sign-in fails in the axum integration, the failure is logged as it
+always was (`ark sign-in failed: …`, at warning level through `tracing`). When the lexicon
+recognises that text with `high` confidence, one more warning follows:
+
+```text
+ark-support: response-mode-not-allowed-for-client: The application asks for one response mode and its registration requires another.
+```
+
+`support::skill("<id>")` is the whole of it, and `ArkError::support()` gives the same match to code
+that handles the error itself. The redirect, the message and the error are unchanged. This crate
+ships no `ark-doctor` command and no callback probe; the Python and Node packages do
+(`ark-doctor "<what you saw>"`, `ark-doctor probe-callback <redirect_uri> <issuer>`), and they read
+the same lexicon.
 
 ---
 
@@ -458,6 +592,8 @@ These apply in every language, and are behind most "it just says the password is
 | `ArkClientCredentials.GetTokenAsync` / `RequestTokenAsync` | `get_token` / `request_token` | `get_token` / `request_token` |
 | `ArkRegistration.RegisterAsync` / `ReadAsync` / `DeleteAsync` | `register` / `read` / `delete` | `register` / `read` / `delete` |
 | `ArkSetupProbe.ProbeAsync` | `auth.setup_model()` | `ArkRequest::setup_model()` / `ArkSetupProbe::probe` |
+| `"ResponseMode": "form_post"` | `response_mode="form_post"` | `config.response_mode = Some("form_post".into())` |
+| `ArkSupport.Diagnose` / `Format` | `support.diagnose` / `format_report` | `support::diagnose` / `support::format_report` |
 
 Where this port differs on purpose:
 
@@ -469,9 +605,13 @@ Where this port differs on purpose:
   `signed_out_redirect_uri`, as .NET does; Python's Flask integration returns to `/` instead.
 - **The refresh token is revoked** on sign-out, on a switch and on a refused sign-in (Python and Node
   do; .NET drops the cookie and ends the provider session).
+- **A form post is relayed, not let through**: the cookies stay `SameSite=Lax`, and a callback POST
+  that arrives without its correlation cookie is posted again from the application's own origin
+  (Python and Node do the same; .NET's correlation cookies are `SameSite=None`).
 - Not yet ported: `private_key_jwt` (refused at construction), PAR, the device grant, introspection,
-  token exchange and the agent-to-agent helpers, back-channel logout, `response_mode=form_post`,
-  and an RFC 7592 update (the Ark server does not serve one either).
+  token exchange and the agent-to-agent helpers, back-channel logout, a bearer guard for APIs, the
+  `ark-doctor` command and its callback probe, and an RFC 7592 update (the Ark server does not serve
+  one either).
 
 ---
 
@@ -487,8 +627,13 @@ The tests run fully offline against a fake Ark provider (`tests/common/mod.rs`) 
 which signs with RSA keys generated in the test and mirrors the real server's wire behaviour:
 discovery, a rotating JWKS, `iss` on the authorization response, `at+jwt` access tokens with
 `ark_claims`, `at_hash`/`c_hash`, refresh rotation with replay detection, scopes as a whitelist,
-redirect URIs byte for byte, and registration behind a `client.register` token. Never point the
-tests at a real IdP.
+redirect URIs byte for byte, registration behind a `client.register` token, and a response mode
+registered per client (applied when the request names none, a different one refused, `form_post`
+answered with the page that posts to the redirect URI). Never point the tests at a real IdP.
+
+`src/support/lexicon.json` and `tests/support_cases.json` are generated copies of
+`agents/agent-002-support/lexicon/` (`scripts/support.sh sync` in the repository root): never edit
+them here. `tests/support.rs` runs every case in the copy that is there.
 
 Releases: [`cargo_deploy.txt`](cargo_deploy.txt). The version is changed with
 `scripts/version.sh set` / `stamp`, never by hand: it keeps all the ports on one number.

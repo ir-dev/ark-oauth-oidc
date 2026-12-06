@@ -314,7 +314,15 @@ impl ArkOAuthClient {
             "code_challenge_method".into(),
             pkce.code_challenge_method.clone(),
         );
-        params.insert("response_mode".into(), config.response_mode.clone());
+        // Named only when the application asked for one. Left out, the provider uses the mode
+        // registered for the client, which is what lets an operator change it without this
+        // application being redeployed. The setting is the one way to name a mode: an extra
+        // parameter cannot, because it is not checked against what the callback can receive.
+        if config.response_mode.is_empty() {
+            params.remove("response_mode");
+        } else {
+            params.insert("response_mode".into(), config.response_mode.clone());
+        }
         match &nonce {
             Some(nonce) => {
                 params.insert("nonce".into(), nonce.clone());
@@ -919,6 +927,7 @@ impl ArkOAuthClient {
             "token_endpoint_auth_method": config.token_endpoint_auth_method,
             "scopes": config.scopes,
             "redirect_uri": redirect_uri,
+            "response_mode": config.response_mode_label(),
             "discovery_url": config.discovery_url(),
             "discovery_ok": false,
             "discovery_error": Value::Null,
@@ -983,6 +992,18 @@ impl ArkOAuthClient {
                 "The tenant does not advertise the S256 PKCE method, which this client always sends."
                     .into(),
             );
+        }
+        // Only when one was asked for: with none named the provider picks a mode it supports.
+        let modes = &metadata.response_modes_supported;
+        if !config.response_mode.is_empty()
+            && !modes.is_empty()
+            && !modes.contains(&config.response_mode)
+        {
+            problems.push(format!(
+                "The provider does not support response_mode '{}' (it lists {}).",
+                config.response_mode,
+                modes.join(", ")
+            ));
         }
         let methods = &metadata.token_endpoint_auth_methods_supported;
         if !methods.is_empty() && !methods.contains(&config.token_endpoint_auth_method) {

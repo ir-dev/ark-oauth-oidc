@@ -713,6 +713,8 @@ namespace Ark.oAuth.Oidc
             // A request object on /authorize: refused (request_not_supported), or ignored under
             // ark_oauth_server:Compat:IgnoreRequestObject. Names the client, never the object.
             ["authorize_request_object_refused"] = new("authorization.request_object", ArkWatchDomains.Tokens, AuditLevel.Warning, Outcome.Denied, OAuth),
+            // A request that names a response mode other than the one its client is registered for.
+            ["authorize_response_mode_refused"] = new("authorization.response_mode", ArkWatchDomains.Tokens, AuditLevel.Warning, Outcome.Denied, OAuth),
             ["authorize_request_object_ignored"] = new("authorization.request_object", ArkWatchDomains.Tokens, AuditLevel.Warning, Outcome.Success, OAuth),
             ["par"] = new("authorization.push", ArkWatchDomains.Tokens, AuditLevel.Info, Outcome.Success, OAuth, Trace: true),
             ["token"] = new("token.issue", ArkWatchDomains.Tokens, AuditLevel.Info, Outcome.Success, OAuth, Trace: true),

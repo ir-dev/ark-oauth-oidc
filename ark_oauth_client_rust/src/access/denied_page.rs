@@ -12,7 +12,7 @@
 use crate::access::endpoints::local_or_default;
 use crate::access::options::ArkAccountSwitchOptions;
 
-const STYLE: &str = concat!(
+pub(crate) const STYLE: &str = concat!(
     ":root{--bg:#f7f7f8;--surface:#fff;--border:#e2e2e6;--fg:#17171a;--muted:#6a6a73;",
     "--accent:#4f46e5;--accent-fg:#fff}",
     "@media(prefers-color-scheme:dark){:root{--bg:#111114;--surface:#1a1a1f;--border:#313139;",

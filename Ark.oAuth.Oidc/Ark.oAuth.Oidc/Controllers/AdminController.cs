@@ -193,6 +193,28 @@ namespace Ark.oAuth.Oidc.Controllers
             return View();
         }
 
+        /// <summary>
+        /// Ark Support: paste what was seen, get the known issue behind it and the fix, with what
+        /// this server can see about the client involved (see <see cref="ArkSupportController"/>,
+        /// which the page drives, and <see cref="global::Ark.oAuth.Oidc.Support.ArkSupport"/>).
+        ///
+        /// Operator only, like the API behind it: the registration check names clients and their
+        /// redirect URIs. It changes nothing.
+        /// </summary>
+        [HttpGet("/{tenant_id}/admin/support")]
+        public async Task<IActionResult> Support([FromRoute] string tenant_id)
+        {
+            var tenant = await _da.GetTenant(tenant_id);
+            if (tenant == null) return NotFound($"unknown tenant '{tenant_id}'.");
+            if (!await IsOperatorAsync())
+                return StatusCode(403, "Support is restricted to the administrator account.");
+
+            await BuildConsoleViewAsync(tenant, "support");
+            ViewBag.SupportCss = AssetUrl((string)ViewBag.AppRoot, SupportCssAsset);
+            ViewBag.SupportJs = AssetUrl((string)ViewBag.AppRoot, SupportJsAsset);
+            return View();
+        }
+
         /// <summary>Whether the host registered the webhook module (<c>AddArkWebhooks()</c>).</summary>
         private bool WebhooksEnabled =>
             HttpContext.RequestServices.GetService(typeof(global::Ark.oAuth.Oidc.Webhooks.ArkWebhookRegistry)) != null;
@@ -266,6 +288,7 @@ namespace Ark.oAuth.Oidc.Controllers
             ViewBag.McpUrl = $"{appRoot}/{tenant.tenant_id}/admin/mcp";
             ViewBag.McpEnabled = McpEnabled;
             ViewBag.AuditUrl = $"{appRoot}/{tenant.tenant_id}/admin/audit";
+            ViewBag.SupportUrl = $"{appRoot}/{tenant.tenant_id}/admin/support";
         }
 
         /// <summary>Whether the signed-in principal is the operator account, as of now — see <see cref="ArkOperator"/>.</summary>
@@ -324,6 +347,9 @@ namespace Ark.oAuth.Oidc.Controllers
         /// <summary>The webhooks page's script and styles — only that page loads them.</summary>
         public const string WebhooksJsAsset = "ark-webhooks.js";
         public const string WebhooksCssAsset = "ark-webhooks.css";
+        /// <summary>The Support page's script and styles: only that page loads them.</summary>
+        public const string SupportJsAsset = "ark-support.js";
+        public const string SupportCssAsset = "ark-support.css";
 
         /// <summary>
         /// The files the console and the sign-in pages are built from, as embedded resources.
@@ -342,7 +368,9 @@ namespace Ark.oAuth.Oidc.Controllers
                 [ShieldAsset] = ("Ark.oAuth.Oidc.wwwroot.img.ark-shield-64.png", "image/png"),
                 [ShieldLargeAsset] = ("Ark.oAuth.Oidc.wwwroot.img.ark-shield-512.png", "image/png"),
                 [WebhooksJsAsset] = ("Ark.oAuth.Oidc.wwwroot.js.ark-webhooks.js", "text/javascript; charset=utf-8"),
-                [WebhooksCssAsset] = ("Ark.oAuth.Oidc.wwwroot.css.ark-webhooks.css", "text/css; charset=utf-8")
+                [WebhooksCssAsset] = ("Ark.oAuth.Oidc.wwwroot.css.ark-webhooks.css", "text/css; charset=utf-8"),
+                [SupportJsAsset] = ("Ark.oAuth.Oidc.wwwroot.js.ark-support.js", "text/javascript; charset=utf-8"),
+                [SupportCssAsset] = ("Ark.oAuth.Oidc.wwwroot.css.ark-support.css", "text/css; charset=utf-8")
             };
 
         /// <summary>The package version, used to bust the cache of the URLs below on upgrade.</summary>

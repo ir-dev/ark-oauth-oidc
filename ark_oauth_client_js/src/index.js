@@ -42,3 +42,6 @@ export {
   ArkLoginRequiredError,
   ArkPopupError
 } from './errors.js';
+// Ark Support: the lexicon of known issues and the matcher over it. Also at 'ark-oauth-client-js/support'.
+// An app that imports none of these does not carry the lexicon: the client loads it on demand.
+export { diagnose, formatReport, skills, skill, lexiconVersion, LEXICON_VERSION, LEXICON_UPDATED } from './support/index.js';

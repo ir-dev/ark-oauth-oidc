@@ -21,6 +21,7 @@ The provider is multi-tenant; administration is not (one operator tenant adminis
 | `Samples/Idp-Server/Ark.oAuth.Oidc.Host` | Runnable IdP host, configured through appsettings. Its landing page is the project's public site (ark-oauth-host.immanuel.co): it serves `site/` under `/docs`, and points at the deployed QuickStart (ark-oauth-idp.immanuel.co) for anything live (`Showcase` settings, `Samples/Idp-Server/README.md`) | not published |
 | `Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart` | Zero-config IdP host: `AddArkIdp()` + `UseArkIdp()`, setup wizard on first run | not published |
 | `agents/agent-001-tenant-onboarding` | Ark Pilot: an agent that sets a server up by conversation, over the MCP setup tools (library, sample host, checks) | the library ships inside NuGet `Ark.oAuth.Oidc` |
+| `agents/agent-002-support` | Ark Support: the lexicon of known issues (JSON), the matching rules, the .NET matcher, checks, and an Agent Skill for coding agents | inside every package: embedded in both NuGet packages, copied into the other four |
 
 The three client packages are **ports of each other and carry the same version number**. A change to
 one is usually owed to the other two. An integration written in one translates almost line for line.
@@ -84,6 +85,28 @@ These apply in every language and are the source of most "it just says the passw
   `account_switch.require_ark_claims` (Python). It moves the entitlement check to the callback so no
   session is written for an account that cannot use the app, and serves a page offering
   `prompt=login`.
+* **A firewall in front of a client can refuse the sign-in callback because of `iss`.** Every
+  authorization response carries `iss=https://…` (RFC 9207). ModSecurity's "Off-Domain
+  Reference/Link" rule (OWASP CRS 931130 and the sets derived from it) answers a query string that
+  links to another host with its own 403, so `/signin-oidc?code=…&iss=…` never reaches the app. It
+  shows only where client and IdP are on different hosts, never on localhost, and the app logs
+  nothing. The fix needs no redeploy: the operator sets the client's **Sign-in answer** to *Form
+  post* in the console (`clients.response_mode`; *Fragment* for a browser-only app). Or the
+  application asks for it (`ResponseMode` in .NET, `response_mode` in Python and Rust,
+  `responseMode` in Node; `fragment` in the browser client), or that one rule is switched off.
+  Never drop or rename `iss`. The same rule in front of the IdP refuses a URL `client_id` (MCP) on
+  `/authorize`.
+* **A client's response mode is the provider's to set, and the libraries must let it.** Every
+  client library names no `response_mode` unless the application configured one, and its callback
+  reads a GET or a form POST alike (the browser client: query, then fragment). Keep both true, or
+  the console setting stops working. On the server (`OidcAuthorizeController`, `ArkResponseModes`):
+  a request that names no mode gets the registered one; one that names another is refused in the
+  registered mode, after `ClientIfChangedAsync`; a registered mode never silently overrides a named
+  one; a save without `response_mode` leaves it alone. Python, Node and Rust keep the sign-in in
+  progress behind a `SameSite=Lax` cookie, which a cross-site POST does not carry, so they answer
+  the first POST with a relay page that re-posts from the application's own origin (`relay.py`,
+  `relay-page.js`, `access/form_post.rs`): only the listed fields, never twice, cookies never
+  loosened. Clients of 2.4.9 and earlier other than .NET always name `query`.
 * **A new IdP needs no configuration.** `builder.AddArkIdp()` + `app.UseArkIdp()`; unconfigured, it
   serves the setup wizard at `/ark-idp/setup` and writes `ark-idp-data/settings.json` (a config
   source below user secrets / env). Install, by any route (wizard, Ark Pilot, MCP), also writes
@@ -136,7 +159,7 @@ These apply in every language and are the source of most "it just says the passw
   before writing notes for the release after. Change versions with `set` or `stamp`, never by hand:
   the Python `__version__` and the browser client's `src/version.js` hold the version as literals,
   and the Python one has drifted more than once. Plain `X.Y.Z` only: npm rejects a fourth number.
-* **Tests:** `pytest` in `ark_oauth_client_py` (142 tests), `npm test` in
+* **Tests:** `pytest` in `ark_oauth_client_py`, `npm test` in
   `ark_oauth_client_nodejs`, `npm ci && npm test && npm run typecheck` in `ark_oauth_client_js`,
   and `cargo test --all-features && cargo test` in `ark_oauth_client_rust`.
   All run against a stub IdP (`tests/stub_idp.py`, `test/stub-idp.js`, `tests/common/mod.rs`)
@@ -192,6 +215,23 @@ These apply in every language and are the source of most "it just says the passw
   `enableTools: false`. Credentials and caller identity go in user secrets or the environment.
   Checks: `dotnet run` in `Ark.Agents.TenantOnboarding.Checks`; end to end against a scratch host and
   data directory, never a real server.
+* **Ark Support is one lexicon, read by everything** (`agents/agent-002-support`, its `README.md`
+  is the spec). A known issue is a *skill* in `lexicon/ark-support-lexicon.json`; `MATCHING.md` is
+  the matcher every implementation follows (substrings only: no regular expression, no model);
+  `lexicon/cases.json` is run by all of them. The server and the .NET client compile
+  `dotnet/ArkSupportCore.cs` and embed the lexicon (so a build of either needs `agents/`); the
+  other libraries and the Agent Skill carry copies written by `scripts/support.sh sync`. After
+  any change to the lexicon or the cases: `scripts/support.sh sync`, `scripts/support.sh verify`,
+  then each library's tests; `scripts/support.sh check` before a release. When a new failure mode
+  is understood, add a skill and a case for it: that is where "things that cost real time to
+  rediscover" now go. Keep these true: no match is an answer (never guess); only a `high` match is
+  logged or put on an error, and a hint never changes an error, a status or a redirect; every fix
+  keeps the check that failed, and `avoid` names the shortcut; a skill's `id` is permanent; the
+  lexicon and the cases hold no real hostname, customer, token or secret; what is pasted into the
+  console's Support page (`/{tenant}/admin/support`, `Api/SupportController.cs`,
+  `Support/ArkIdpSupport.cs`) or sent to `support_diagnose` is matched in memory and never stored
+  or logged; server findings go to the operator only, registration findings to whoever administers
+  that client; nothing of it runs at start-up or on the request path.
 * **The audit trail to ARK-RAPID Watch is optional and must cost nothing when it is off**
   (`ark_oauth_server:Watch`, `Code/ArkWatch.cs`, package `Ark.Watch.Client`). No client, thread or
   file exists until an endpoint and a key are configured. Every `DataAccess.Log` / `Record` /

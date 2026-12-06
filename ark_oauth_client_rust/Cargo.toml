@@ -12,7 +12,19 @@ documentation = "https://docs.rs/ark-oauth-client"
 readme = "README.md"
 keywords = ["oauth", "oidc", "openid-connect", "pkce", "axum"]
 categories = ["authentication", "web-programming"]
-include = ["src/**/*.rs", "tests/**/*.rs", "Cargo.toml", "README.md", "CHANGELOG.md", "LICENSE"]
+# The two JSON files are the support lexicon, which the library embeds (`include_str!`), and the
+# cases every implementation of its matcher passes, which the tests read. Without them the
+# packaged crate does not build, or its tests do not run.
+include = [
+    "src/**/*.rs",
+    "src/support/lexicon.json",
+    "tests/**/*.rs",
+    "tests/support_cases.json",
+    "Cargo.toml",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+]
 
 [lib]
 name = "ark_oauth_client"
@@ -54,6 +66,10 @@ tower = { version = "0.5", features = ["util"] }
 # features) fails to compile them instead of skipping them.
 [[test]]
 name = "axum_flow"
+required-features = ["axum"]
+
+[[test]]
+name = "support_hints"
 required-features = ["axum"]
 
 [package.metadata.docs.rs]

@@ -44,7 +44,7 @@ export function normalizeConfig(options = {}) {
     postLogoutRedirectUri = null,
     scopes,
     audience = null,
-    responseMode = 'query',
+    responseMode = null,
     usePar = false,
     prompt = null,
     acrValues = null,
@@ -58,7 +58,8 @@ export function normalizeConfig(options = {}) {
     jwksTtlMs = 5 * 60_000,
     jwksMinRefreshIntervalMs = 10_000,
     fetch: fetchImpl = undefined,
-    roleClaim = 'role'
+    roleClaim = 'role',
+    logger = console
   } = options;
 
   // The .NET client accepts AuthServerUrl + TenantId as well as Authority; the same two-part form
@@ -129,7 +130,13 @@ export function normalizeConfig(options = {}) {
 
   if (postLogoutRedirectUri) requireAbsoluteUrl(postLogoutRedirectUri, 'postLogoutRedirectUri');
 
-  if (!['query', 'fragment', 'form_post'].includes(responseMode)) {
+  // Unset is the default and means "send no response_mode": the provider then answers the way its
+  // operator registered for this client (query where nothing is registered), so the answer can be
+  // moved into a form post from the provider's console without redeploying this application. A
+  // value is sent exactly as given, and the provider refuses one that differs from the registered
+  // mode.
+  const mode = responseMode === undefined || responseMode === null || responseMode === '' ? null : responseMode;
+  if (mode !== null && !['query', 'fragment', 'form_post'].includes(mode)) {
     throw new ArkConfigError(`ark_oauth_client: 'responseMode' is '${responseMode}'; the server supports query, fragment and form_post.`);
   }
 
@@ -143,7 +150,7 @@ export function normalizeConfig(options = {}) {
     postLogoutRedirectUri,
     scopes: Object.freeze(scopes?.length ? [...scopes] : [...DEFAULT_SCOPES]),
     audience,
-    responseMode,
+    responseMode: mode,
     usePar,
     prompt,
     acrValues,
@@ -157,7 +164,10 @@ export function normalizeConfig(options = {}) {
     jwksTtlMs,
     jwksMinRefreshIntervalMs,
     fetch: fetchImpl,
-    roleClaim
+    roleClaim,
+    // Where the one-line support hints go (src/support/hint.js). Anything with a warn() method;
+    // null or false for silence.
+    logger: logger && typeof logger.warn === 'function' ? logger : null
   });
 }
 

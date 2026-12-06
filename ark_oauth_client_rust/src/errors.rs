@@ -173,6 +173,17 @@ impl ArkError {
             _ => 0,
         }
     }
+
+    /// The known issue this failure is, when the support lexicon recognises its text with `high`
+    /// confidence: the cause, a way to confirm it and the fix ([`crate::support`]). `None` for
+    /// anything it does not recognise, which is most failures.
+    ///
+    /// Worked out when asked for, from the message and the HTTP status, so the error itself is
+    /// what it always was: nothing about its variants, its text or how it compares has changed.
+    pub fn support(&self) -> Option<crate::support::ArkSupportMatch> {
+        let status = Some(self.status()).filter(|status| *status != 0);
+        crate::support::recognise(&self.to_string(), status)
+    }
 }
 
 impl From<ArkOAuthError> for ArkError {

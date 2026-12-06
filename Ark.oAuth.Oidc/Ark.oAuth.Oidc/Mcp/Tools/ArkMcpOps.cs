@@ -65,6 +65,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             redirect_uris = c.EffectiveRedirectUris, post_logout_redirect_uris = c.EffectivePostLogoutRedirectUris,
             grant_types = c.EffectiveGrantTypes, scopes = c.EffectiveScopes,
             require_pkce = c.require_pkce, require_consent = c.require_consent, require_par = c.require_par,
+            response_mode = ArkResponseModes.Registered(c) ?? "the application decides",
             backchannel_logout_uri = Blank(c.backchannel_logout_uri), jwks_uri = Blank(c.jwks_uri),
             client_uri = Blank(c.client_uri), policy_uri = Blank(c.policy_uri), tos_uri = Blank(c.tos_uri),
             logo = (c.client_logo ?? "").StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? "(an embedded image)" : Blank(c.client_logo),
@@ -227,6 +228,9 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             .Text("client_uri", "Its home page.").Text("policy_uri", "Its privacy policy.").Text("tos_uri", "Its terms of service.")
             .Text("logo", "Its logo: an http(s) image URL.")
             .Flag("require_consent", "Always ask people for consent.").Flag("require_par", "Refuse authorization requests that were not pushed.")
+            .Text("response_mode", "How the answer to a sign-in reaches the application. 'application' leaves it to the application (query unless it asks otherwise). " +
+                "form_post sends it in a POST body: use it when a firewall in front of the application answers its callback URL with a 403 because of iss=https://… in the query string. " +
+                "A request that names a different mode is then refused.", values: new[] { "application", "form_post", "query", "fragment" })
             .Int("access_token_seconds", "Lifetime of its access tokens.", min: 60, max: 86400)
             .Int("refresh_token_seconds", "Lifetime of its refresh tokens.", min: 300, max: 31536000);
 
@@ -262,6 +266,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             if (a.Has("logo")) c.client_logo = Web("logo");
             if (a.Flag("require_consent") is { } consent) c.require_consent = consent;
             if (a.Flag("require_par") is { } par) c.require_par = par;
+            if (a.Text("response_mode") is { } mode) c.response_mode = mode == "application" ? "" : mode;
             if (a.Int("access_token_seconds") is { } at) c.access_token_lifetime_seconds = at;
             if (a.Int("refresh_token_seconds") is { } rt) c.refresh_token_lifetime_seconds = rt;
 

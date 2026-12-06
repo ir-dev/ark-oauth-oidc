@@ -73,6 +73,12 @@ namespace Ark.oAuth.Oidc
         /// response, where it would end up in a log.
         /// </summary>
         public string? token_endpoint_auth_method { get; set; }
+        /// <summary>
+        /// Optional: form_post, query or fragment. How the answer to a sign-in reaches the
+        /// application; left out, the application decides. form_post is what gets a sign-in past
+        /// a firewall that refuses <c>iss=https://…</c> in the callback's query string.
+        /// </summary>
+        public string? response_mode { get; set; }
 
         /// <summary>Required. An email address, or a plain username.</summary>
         public string? user_name { get; set; }
@@ -275,6 +281,7 @@ namespace Ark.oAuth.Oidc
                 client_logo = string.IsNullOrWhiteSpace(req.client_logo) ? null : req.client_logo!.Trim(),
                 application_type = string.IsNullOrWhiteSpace(req.application_type) ? "web" : req.application_type!.Trim(),
                 token_endpoint_auth_method = authMethod,
+                response_mode = string.IsNullOrWhiteSpace(req.response_mode) ? null : req.response_mode,
                 require_pkce = true,
                 refresh_token_rotation = true,
                 is_active = true,

@@ -53,6 +53,10 @@
       "types": "./types/angular.d.ts",
       "default": "./src/angular.js"
     },
+    "./support": {
+      "types": "./types/support.d.ts",
+      "default": "./src/support/index.js"
+    },
     "./dist/*": "./dist/*",
     "./package.json": "./package.json"
   },

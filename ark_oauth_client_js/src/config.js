@@ -67,6 +67,26 @@ function normalizeOrigins(list) {
   );
 }
 
+/**
+ * The response mode to ask the provider for: `'query'`, `'fragment'`, or null to ask for none.
+ *
+ * Null is the default, and it is not the same as `'query'`. With no `response_mode` in the request
+ * the provider uses the mode its operator registered for this client (console: Sign-in answer), and
+ * `query` where none is registered. That is what lets an operator move one app to `fragment`, when
+ * a firewall in front of it refuses the callback URL, without the app being rebuilt. A request that
+ * names a mode is held to it: the provider refuses one that differs from the registration.
+ */
+export function checkResponseMode(responseMode) {
+  if (responseMode === undefined || responseMode === null || responseMode === '') return null;
+  if (!['query', 'fragment'].includes(responseMode)) {
+    throw new ArkConfigError(
+      `ark_oauth_client: 'responseMode' is '${responseMode}'. A browser app reads the response from its own URL, so use 'query' or 'fragment'` +
+        (responseMode === 'form_post' ? '; form_post POSTs to a server, which a single-page app does not have.' : '.')
+    );
+  }
+  return responseMode;
+}
+
 export function normalizeConfig(options = {}) {
   const {
     authority,
@@ -80,7 +100,7 @@ export function normalizeConfig(options = {}) {
     redirectUri = DEFAULT_REDIRECT_PATH,
     postLogoutRedirectUri = DEFAULT_POST_LOGOUT_PATH,
     scopes,
-    responseMode = 'query',
+    responseMode = null,
     prompt = null,
     acrValues = null,
     extraAuthorizationParams = null,
@@ -150,12 +170,7 @@ export function normalizeConfig(options = {}) {
     );
   }
 
-  if (!['query', 'fragment'].includes(responseMode)) {
-    throw new ArkConfigError(
-      `ark_oauth_client: 'responseMode' is '${responseMode}'. A browser app reads the response from its own URL, so use 'query' or 'fragment'` +
-        (responseMode === 'form_post' ? '; form_post POSTs to a server, which a single-page app does not have.' : '.')
-    );
-  }
+  const resolvedResponseMode = checkResponseMode(responseMode);
 
   if (!Number.isFinite(refreshBeforeSeconds) || refreshBeforeSeconds < 0) {
     throw new ArkConfigError(`ark_oauth_client: 'refreshBeforeSeconds' must be a number of seconds, not '${refreshBeforeSeconds}'.`);
@@ -167,7 +182,7 @@ export function normalizeConfig(options = {}) {
     redirectUri: checkRedirect(redirectUri, 'redirectUri') ?? DEFAULT_REDIRECT_PATH,
     postLogoutRedirectUri: checkRedirect(postLogoutRedirectUri, 'postLogoutRedirectUri'),
     scopes: Object.freeze(scopes?.length ? [...scopes] : [...DEFAULT_SCOPES]),
-    responseMode,
+    responseMode: resolvedResponseMode,
     prompt,
     acrValues,
     extraAuthorizationParams: extraAuthorizationParams ? Object.freeze({ ...extraAuthorizationParams }) : null,

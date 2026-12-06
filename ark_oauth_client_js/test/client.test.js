@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { APP_ORIGIN, FakeWindow, MemoryStorage, Tab, makeClient, sleep, startIdp, until } from './harness.js';
 import { ArkBrowserClient } from '../src/client.js';
 import { ArkCallbackError, ArkConfigError, ArkLoginRequiredError, ArkOAuthError, ArkPopupError, ArkTokenError } from '../src/errors.js';
+import { diagnose } from '../src/support/index.js';
 
 let idp;
 let tab;
@@ -20,6 +21,7 @@ beforeEach(() => {
   idp.rotateRefreshTokens = true;
   idp.browserSession = null;
   idp.tokenDelayMs = 0;
+  idp.clients['spa-app'].responseMode = null;
   for (const list of ['authorizeRequests', 'tokenRequests', 'revocations', 'logouts', 'requests']) idp[list].length = 0;
   idp.familyRevocations = 0;
   tab = new Tab(idp);
@@ -770,7 +772,211 @@ describe('server-side rendering', () => {
   });
 });
 
+describe('the response mode', () => {
+  const stay = { onRedirectCallback: () => {} }; // no navigation after the callback, so the cleaned address can be read
+
+  /** Starts a sign-in in the tab and returns the address the provider sends the browser back to. */
+  async function callbackFor(clientOptions = {}, signinOptions = {}) {
+    const client = tab.load('/orders', clientOptions);
+    await client.init();
+    await client.signinRedirect(signinOptions);
+    return idp.authorize(tab.win.lastNavigation);
+  }
+
+  test('unset by default: no response_mode is sent, and the answer is read from the query string', async () => {
+    const callback = await callbackFor();
+    assert.equal('response_mode' in idp.authorizeRequests.at(-1), false);
+    assert.equal(new URL(tab.win.lastNavigation).searchParams.has('response_mode'), false);
+    assert.ok(new URL(callback).searchParams.has('code'));
+
+    const state = await tab.load(callback).init(stay);
+    assert.equal(state.status, 'authenticated');
+    assert.equal(tab.win.path, '/signin-oidc', 'code, state and iss are gone from the address bar');
+  });
+
+  test('a mode the app asks for is sent as it is: in the setting, or for one sign-in', async () => {
+    await callbackFor({ responseMode: 'query' });
+    assert.equal(idp.authorizeRequests.at(-1).response_mode, 'query');
+    await callbackFor({ responseMode: 'fragment' });
+    assert.equal(idp.authorizeRequests.at(-1).response_mode, 'fragment');
+    await callbackFor({}, { responseMode: 'fragment' });
+    assert.equal(idp.authorizeRequests.at(-1).response_mode, 'fragment');
+    await callbackFor({ responseMode: 'fragment' }, { responseMode: 'query' });
+    assert.equal(idp.authorizeRequests.at(-1).response_mode, 'query');
+  });
+
+  test('query, asked for: read from the query string and removed from the address bar', async () => {
+    const callback = await callbackFor({ responseMode: 'query' });
+    assert.ok(new URL(callback).searchParams.has('code'));
+    const state = await tab.load(callback, { responseMode: 'query' }).init(stay);
+    assert.equal(state.status, 'authenticated');
+    assert.equal(tab.win.path, '/signin-oidc');
+  });
+
+  test('fragment, asked for: read from the fragment and removed from the address bar', async () => {
+    const callback = await callbackFor({ responseMode: 'fragment' });
+    assert.equal(new URL(callback).search, '');
+    assert.ok(new URLSearchParams(new URL(callback).hash.slice(1)).has('code'));
+    const state = await tab.load(callback, { responseMode: 'fragment' }).init(stay);
+    assert.equal(state.status, 'authenticated');
+    assert.equal(tab.win.path, '/signin-oidc', 'nothing is left after the #');
+  });
+
+  test('unset, with the client registered for fragment: the provider decides, and the fragment is read and removed', async () => {
+    idp.clients['spa-app'].responseMode = 'fragment';
+    const callback = await callbackFor();
+    assert.equal('response_mode' in idp.authorizeRequests.at(-1), false);
+    assert.equal(new URL(callback).search, '');
+    assert.ok(new URLSearchParams(new URL(callback).hash.slice(1)).has('code'));
+
+    const state = await tab.load(callback).init(stay);
+    assert.equal(state.status, 'authenticated');
+    assert.equal(state.error, null);
+    assert.equal(tab.win.path, '/signin-oidc');
+  });
+
+  test('unset, with the client registered for query: the same app, no change', async () => {
+    idp.clients['spa-app'].responseMode = 'query';
+    const { state } = await tab.signIn('/x');
+    assert.equal('response_mode' in idp.authorizeRequests.at(-1), false);
+    assert.equal(state.status, 'authenticated');
+    assert.equal(tab.win.path, '/x');
+  });
+
+  test('a mode that was asked for is read first, and an answer in the other place still counts', async () => {
+    const callback = await callbackFor(); // answered in the query string
+    const state = await tab.load(callback, { responseMode: 'fragment' }).init();
+    assert.equal(state.status, 'authenticated');
+
+    const other = new Tab(idp);
+    const client = other.load('/', { responseMode: 'fragment' });
+    await client.init();
+    await client.signinRedirect();
+    const inFragment = await idp.authorize(other.win.lastNavigation);
+    assert.equal((await other.load(inFragment, { responseMode: 'query' }).init()).status, 'authenticated');
+    other.destroy();
+  });
+
+  test('in a popup, an answer the provider chose to put in the fragment is read', async () => {
+    idp.clients['spa-app'].responseMode = 'fragment';
+    const client = tab.load('/');
+    await client.init();
+    const done = client.signinPopup();
+    const popup = tab.win.opened.at(-1);
+    await until(() => popup.navigations.length === 1);
+    assert.equal(new URL(popup.navigations[0]).searchParams.has('response_mode'), false);
+    const callback = await idp.authorize(popup.navigations[0]);
+    assert.ok(new URL(callback).hash.includes('code='));
+    // The popup lands on the redirect URI, where this same app hands the answer to its opener.
+    const popupClient = makeClient(idp, new FakeWindow(callback, { opener: tab.win }));
+    await popupClient.init();
+    const result = await done;
+    assert.equal(result.denied, false);
+    assert.equal(client.getSnapshot().status, 'authenticated');
+    popupClient.destroy();
+  });
+
+  test('a mode the registration does not allow is refused by the provider, and its description is surfaced', async (t) => {
+    t.mock.method(console, 'warn', () => {}); // the support hint for it, which has its own test below
+    idp.clients['spa-app'].responseMode = 'fragment';
+    const callback = await callbackFor({ responseMode: 'query' });
+    assert.equal(new URL(callback).search, '', 'the refusal comes back in the registered mode');
+    const state = await tab.load(callback, { responseMode: 'query' }).init();
+    assert.ok(state.error instanceof ArkOAuthError);
+    assert.equal(state.error.error, 'invalid_request');
+    assert.match(state.error.errorDescription, /this client is registered for response_mode fragment; the request asked for query\./);
+    assert.equal(state.status, 'unauthenticated');
+    assert.equal(tab.win.path, '/signin-oidc');
+  });
+
+  test('form_post is refused for one sign-in as it is in the setting', async () => {
+    const client = tab.load('/');
+    await client.init();
+    await assert.rejects(client.signinRedirect({ responseMode: 'form_post' }), (e) => e instanceof ArkConfigError && /form_post POSTs to a server/.test(e.message));
+    assert.equal(tab.win.navigations.length, 0, 'the browser never left');
+  });
+
+  test('registered for form_post, the answer is posted to a server: nothing reaches a single-page app', async () => {
+    idp.clients['spa-app'].responseMode = 'form_post';
+    const client = tab.load('/');
+    await client.init();
+    await client.signinRedirect();
+    const res = await fetch(tab.win.lastNavigation, { redirect: 'manual' });
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.match(html, new RegExp(`<form method="post" action="${APP_ORIGIN}/signin-oidc">`));
+    for (const name of ['code', 'state', 'iss']) assert.match(html, new RegExp(`<input type="hidden" name="${name}" value="[^"]+">`));
+
+    // What a static host serves for the redirect URI carries no answer, so this is not a callback.
+    const state = await tab.load('/signin-oidc').init();
+    assert.equal(state.status, 'unauthenticated');
+    assert.equal(state.error, null);
+    assert.equal(idp.tokenRequests.length, 0);
+  });
+});
+
+describe('support hints on the client\'s own failures', () => {
+  const hintLines = (warn) => warn.mock.calls.map((call) => String(call.arguments[0])).filter((line) => line.startsWith('ark-support: '));
+  /** What the shipped lexicon says about a failure: its first match when that is certain, else null. */
+  const certain = (error) => {
+    const status = error.status > 0 ? error.status : null;
+    const [match] = diagnose(error.message, { status, library: 'browser', max: 1 }).matches;
+    return match?.confidence === 'high' ? match : null;
+  };
+
+  test('a failed callback carries the match on error.support and logs one line, only when the lexicon is certain', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    idp.clients['spa-app'].responseMode = 'fragment';
+    const { state } = await tab.signIn('/x', {}, { responseMode: 'query' });
+
+    const error = state.error;
+    assert.ok(error instanceof ArkOAuthError);
+    assert.equal(error.message.startsWith('invalid_request: this client is registered for response_mode fragment'), true, 'the message is the provider\'s own');
+    const expected = certain(error);
+    assert.deepEqual(error.support, expected);
+    assert.deepEqual(hintLines(warn), expected ? [`ark-support: ${expected.id}: ${expected.title}.`] : []);
+  });
+
+  test('a failure the lexicon does not know for certain has support null and logs nothing', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    const { callback } = await tab.signIn();
+    const state = await tab.load(callback).init(); // a replayed callback
+    assert.ok(state.error instanceof ArkCallbackError);
+    const expected = certain(state.error);
+    assert.deepEqual(state.error.support, expected);
+    assert.equal(hintLines(warn).length, expected ? 1 : 0);
+  });
+
+  test('a failed discovery is looked up once, whoever is waiting on it', async (t) => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    idp.misbehave.discoveryIssuer = 'https://elsewhere.example/t';
+    const client = tab.load('/');
+    const [first, second] = await Promise.allSettled([client.metadata(), client.metadata()]);
+    assert.equal(first.status, 'rejected');
+    assert.equal(first.reason, second.reason);
+    assert.ok(first.reason instanceof ArkConfigError);
+    const expected = certain(first.reason);
+    assert.deepEqual(first.reason.support, expected);
+    assert.equal(hintLines(warn).length, expected ? 1 : 0);
+  });
+});
+
 describe('diagnostics', () => {
+  test('checkSetup() shows the response mode, and holds it against the provider\'s list only when one is set', async () => {
+    idp.misbehave.responseModesSupported = ['query', 'form_post'];
+    const unset = await tab.load('/').checkSetup();
+    assert.equal(unset.responseMode, 'provider decides');
+    assert.deepEqual(unset.problems, []);
+
+    const asked = await tab.load('/', { responseMode: 'fragment' }).checkSetup();
+    assert.equal(asked.responseMode, 'fragment');
+    assert.deepEqual(asked.problems, ["The tenant does not support response_mode 'fragment' (it lists query, form_post)."]);
+
+    const listed = await tab.load('/', { responseMode: 'query' }).checkSetup();
+    assert.equal(listed.responseMode, 'query');
+    assert.deepEqual(listed.problems, []);
+  });
+
   test('checkSetup() reports a healthy setup with no problems beyond the expected', async () => {
     const client = tab.load('/');
     const report = await client.checkSetup();

@@ -149,6 +149,9 @@ namespace Ark.oAuth.Oidc
                 if (client.a2a_callers_ == null) client.a2a_callers_ = tt.a2a_callers_;
                 // ...and the agent mark.
                 if (client.is_agent == null) client.is_agent = tt.is_agent;
+                // ...and the response mode: an older console script or a provisioning call that
+                // does not know the field must not undo what the operator chose. "" clears it.
+                if (client.response_mode == null) client.response_mode = tt.response_mode;
                 _ctx.ChangeTracker.Clear();
                 client.at = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss");
                 _ctx.clients.Update(client);
@@ -344,6 +347,17 @@ namespace Ark.oAuth.Oidc
             }
 
             if (client.expire_mins <= 0) client.expire_mins = 480;
+
+            // One spelling in the database, and a typing mistake refused here, where it can be
+            // corrected, and not at somebody's sign-in. Null stays null: "not carried".
+            client.response_mode = ArkResponseModes.ForSave(client.response_mode);
+            if (client.response_mode == ArkResponseModes.FormPost)
+            {
+                var unpostable = client.redirect_uris.Append(client.redirect_url)
+                    .FirstOrDefault(u => !string.IsNullOrWhiteSpace(u) && !Protocol.RedirectUriValidator.IsWebUrl(u.Trim()));
+                if (unpostable != null)
+                    throw new ApplicationException($"response_mode form_post needs http(s) redirect URIs: a browser cannot post a form to '{unpostable}'.");
+            }
 
             // A2A callers: one tidy entry per calling client, so the token endpoint compares
             // against exactly what the console shows.

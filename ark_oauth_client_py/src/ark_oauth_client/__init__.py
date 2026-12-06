@@ -75,6 +75,7 @@ from .pkce import (
     create_state,
 )
 from .probe import ArkProviderMetadata, ArkSetupModel, ArkSetupProbe
+from .relay import ArkCallbackRelay
 from .session import (
     MemorySessionStore,
     SessionStore,
@@ -83,6 +84,7 @@ from .session import (
     unsign_session_id,
 )
 from .tokens import ACCESS_TOKEN_TYPE, TOKEN_EXCHANGE_GRANT, TokenSet, agent_actors
+from . import support
 
 __version__ = "2.4.9"
 
@@ -141,6 +143,8 @@ __all__ = [
     "base64url_decode",
     "left_half_hash",
     "random_token",
+    # the form-post callback
+    "ArkCallbackRelay",
     # sessions
     "SessionStore",
     "MemorySessionStore",
@@ -174,6 +178,8 @@ __all__ = [
     "ArkClientOptions",
     "ArkDeniedAccount",
     "local_or_default",
+    # Ark Support: the lexicon of known issues (support.diagnose, support.format_report, …)
+    "support",
     # errors
     "ArkError",
     "ArkConfigError",

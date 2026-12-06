@@ -782,6 +782,407 @@ async fn an_expiring_access_token_is_refreshed_and_the_gate_asks_again() {
     );
 }
 
+// -------------------------------------------------------------------------------------------------
+// the response mode, and a callback that arrives by POST
+// -------------------------------------------------------------------------------------------------
+
+const CALLBACK: &str = "/signin-oidc";
+
+fn register_mode(idp: &FakeIdp, mode: &str) {
+    idp.with(|s| s.clients.get_mut(CLIENT_ID).unwrap().response_mode = Some(mode.into()));
+}
+
+/// Starts a sign-in and lets a provider that answers by form post answer: the challenge, and the
+/// fields its page would make the browser POST to the callback.
+async fn form_post_answer(t: &mut TestApp, idp: &FakeIdp, start: &str) -> (Page, Fields) {
+    let challenge = t.browser.get(start).await;
+    assert_eq!(challenge.status, StatusCode::FOUND, "{}", challenge.body);
+    let (action, fields) = idp.authorize_form_post(&challenge.location()).await;
+    assert_eq!(action, format!("http://{APP_HOST}{CALLBACK}"));
+    (challenge, fields)
+}
+
+type Fields = Vec<(String, String)>;
+
+fn borrowed(fields: &Fields) -> Vec<(&str, &str)> {
+    fields
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect()
+}
+
+fn names(fields: &Fields) -> Vec<&str> {
+    fields.iter().map(|(k, _)| k.as_str()).collect()
+}
+
+fn auth_error(page: &Page) -> String {
+    assert_eq!(page.status, StatusCode::FOUND, "{}", page.body);
+    assert!(
+        page.location().starts_with("/Auth/Login?auth_error="),
+        "{}",
+        page.location()
+    );
+    param(&page.location(), "auth_error").unwrap()
+}
+
+#[tokio::test]
+async fn no_response_mode_is_sent_unless_the_application_asks_for_one() {
+    let idp = FakeIdp::start().await;
+    let mut t = build(&idp, |_| {}, ArkClientEvents::new());
+    let challenge = t.browser.get("/login").await;
+    assert_eq!(param(&challenge.location(), "response_mode"), None);
+    idp.authorize(&challenge.location()).await;
+    assert!(!idp.last_authorize().contains_key("response_mode"));
+
+    // Asked for by name, it is sent as it is, and the provider answers that way.
+    let mut t = build(
+        &idp,
+        |c| c.response_mode = Some("form_post".into()),
+        ArkClientEvents::new(),
+    );
+    let (challenge, fields) = form_post_answer(&mut t, &idp, "/login").await;
+    assert_eq!(
+        param(&challenge.location(), "response_mode").as_deref(),
+        Some("form_post")
+    );
+    assert_eq!(names(&fields), ["code", "state", "iss"]);
+
+    let mut t = build(
+        &idp,
+        |c| c.response_mode = Some("query".into()),
+        ArkClientEvents::new(),
+    );
+    let challenge = t.browser.get("/login").await;
+    assert_eq!(
+        param(&challenge.location(), "response_mode").as_deref(),
+        Some("query")
+    );
+
+    // A value the callback could never receive is refused before anybody is sent anywhere.
+    let mut t = build(
+        &idp,
+        |c| c.response_mode = Some("fragment".into()),
+        ArkClientEvents::new(),
+    );
+    let refused = auth_error(&t.browser.get("/login").await);
+    assert!(
+        refused.starts_with("ark_oauth_client: 'response_mode' is 'fragment'; "),
+        "{refused}"
+    );
+}
+
+#[tokio::test]
+async fn a_form_post_without_the_cookie_is_relayed_once_and_then_signs_in() {
+    let idp = FakeIdp::start().await;
+    // The operator chose form_post in the console; the application says nothing about it.
+    register_mode(&idp, "form_post");
+    let mut t = build(&idp, |_| {}, ArkClientEvents::new());
+    let (challenge, fields) = form_post_answer(&mut t, &idp, "/login?returnTo=/me").await;
+    assert_eq!(param(&challenge.location(), "response_mode"), None);
+    assert_eq!(names(&fields), ["code", "state", "iss"]);
+
+    // The provider's page posts from another site: no SameSite=Lax cookie comes with it.
+    let relay = t
+        .browser
+        .post_form_cross_site(CALLBACK, &borrowed(&fields))
+        .await;
+    assert_eq!(relay.status, StatusCode::OK, "{}", relay.body);
+    assert_eq!(
+        relay.headers[header::CONTENT_TYPE],
+        "text/html; charset=utf-8"
+    );
+    assert_eq!(relay.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(relay.headers[header::REFERRER_POLICY], "no-referrer");
+    assert_eq!(relay.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    let script = relay
+        .body
+        .split_once("<script>")
+        .and_then(|(_, rest)| rest.split_once("</script>"))
+        .map(|(script, _)| script)
+        .expect("the page's one script");
+    assert_eq!(script, "document.forms[0].submit()");
+    let hash = {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(ring::digest::digest(
+            &ring::digest::SHA256,
+            script.as_bytes(),
+        ))
+    };
+    assert_eq!(
+        relay.headers[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap(),
+        format!(
+            "default-src 'none'; script-src 'sha256-{hash}'; style-src 'unsafe-inline'; \
+             form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+        )
+    );
+    assert!(relay.body.contains("Signing you in…"));
+    assert!(
+        relay
+            .body
+            .contains("<button type=\"submit\">Continue</button>"),
+        "the button works where a stricter policy stops the script"
+    );
+    assert!(relay.body.contains("<form method=\"post\""));
+    let (action, relayed) = parse_form(&relay.body);
+    assert_eq!(action, CALLBACK, "its own path, never a URL");
+    let mut expected = fields.clone();
+    expected.push(("ark_relay".into(), "1".into()));
+    assert_eq!(relayed, expected);
+    assert!(relay.set_cookies().is_empty(), "nothing is decided yet");
+    assert!(
+        idp.with(|s| s.token_requests.is_empty()),
+        "no code was redeemed"
+    );
+
+    // The page posts from this origin, so the correlation cookie rides along.
+    let landed = t
+        .browser
+        .post_form(
+            CALLBACK,
+            &borrowed(&relayed),
+            &[("sec-fetch-site", "same-origin")],
+        )
+        .await;
+    assert_eq!(landed.status, StatusCode::FOUND, "{}", landed.body);
+    assert_eq!(landed.location(), "/me");
+    assert!(landed.cookie("ark_auth=").is_some());
+    assert!(
+        landed
+            .set_cookies()
+            .iter()
+            .any(|c| c.starts_with("ark_correlation.") && c.contains("Max-Age=0")),
+        "the correlation cookie is spent"
+    );
+    let page = t.browser.get("/me").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(page.body.contains("Alice Example"));
+}
+
+#[tokio::test]
+async fn a_form_post_that_carries_the_cookie_signs_in_without_a_relay() {
+    let idp = FakeIdp::start().await;
+    register_mode(&idp, "form_post");
+    let mut t = build(&idp, |_| {}, ArkClientEvents::new());
+    let (_, fields) = form_post_answer(&mut t, &idp, "/login?returnTo=/me").await;
+
+    let landed = t.browser.post_form(CALLBACK, &borrowed(&fields), &[]).await;
+    assert_eq!(landed.status, StatusCode::FOUND, "{}", landed.body);
+    assert_eq!(landed.location(), "/me");
+    assert!(landed.cookie("ark_auth=").is_some());
+    assert_eq!(t.browser.get("/maybe").await.body, "Alice Example");
+}
+
+#[tokio::test]
+async fn a_relayed_post_without_the_cookie_fails_as_ever_and_is_not_relayed_again() {
+    let idp = FakeIdp::start().await;
+    register_mode(&idp, "form_post");
+    let mut t = build(&idp, |_| {}, ArkClientEvents::new());
+    let (_, mut fields) = form_post_answer(&mut t, &idp, "/login").await;
+
+    // A cookie that is there but opens no transaction is the ordinary failure, not a relay.
+    let correlation = t
+        .browser
+        .jar
+        .keys()
+        .find(|name| name.starts_with("ark_correlation."))
+        .cloned()
+        .expect("a correlation cookie");
+    let kept = t.browser.jar.insert(correlation.clone(), "tampered".into());
+    let page = t.browser.post_form(CALLBACK, &borrowed(&fields), &[]).await;
+    assert!(auth_error(&page).contains("could not be matched"));
+    t.browser.jar.insert(correlation, kept.unwrap());
+
+    // Marked as relayed and still without a cookie: the browser has none to send. No loop.
+    fields.push(("ark_relay".into(), "1".into()));
+    let page = t
+        .browser
+        .post_form_cross_site(CALLBACK, &borrowed(&fields))
+        .await;
+    assert!(auth_error(&page).contains("could not be matched"));
+    assert!(page.cookie("ark_auth=").is_none());
+    assert!(
+        idp.with(|s| s.token_requests.is_empty()),
+        "no code was redeemed"
+    );
+}
+
+#[tokio::test]
+async fn the_relay_page_echoes_only_an_authorization_response_escaped_and_of_sane_length() {
+    let idp = FakeIdp::start().await;
+    let mut t = build(&idp, |_| {}, ArkClientEvents::new());
+
+    let hostile = "\"><script>alert(1)</script>";
+    let relay = t
+        .browser
+        .post_form_cross_site(
+            CALLBACK,
+            &[
+                ("code", "abc"),
+                ("state", hostile),
+                ("iss", "https://idp.example.com/t?a=1&b='2'"),
+                ("error_uri", "https://idp.example.com/help"),
+                ("session_state", "s1"),
+                ("id_token", "not-an-authorization-response-field"),
+                ("returnUrl", "https://evil.example/"),
+                ("action", "https://evil.example/collect"),
+            ],
+        )
+        .await;
+    assert_eq!(relay.status, StatusCode::OK, "{}", relay.body);
+    assert!(!relay.body.contains("not-an-authorization-response-field"));
+    assert!(!relay.body.contains("evil.example"));
+    assert!(!relay.body.contains(hostile));
+    assert!(!relay.body.contains("<script>alert"));
+    assert!(
+        relay
+            .body
+            .contains("value=\"&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;\""),
+        "{}",
+        relay.body
+    );
+    assert!(
+        relay
+            .body
+            .contains("value=\"https://idp.example.com/t?a=1&amp;b=&#x27;2&#x27;\"")
+    );
+    assert_eq!(relay.body.matches("<script").count(), 1);
+    let (action, relayed) = parse_form(&relay.body);
+    assert_eq!(action, CALLBACK);
+    assert_eq!(
+        names(&relayed),
+        [
+            "code",
+            "state",
+            "iss",
+            "error_uri",
+            "session_state",
+            "ark_relay"
+        ]
+    );
+    assert_eq!(relayed[1].1, hostile, "the value itself survives the trip");
+
+    // No authorization response is 5000 characters long: not relayed, the ordinary failure.
+    let long = "x".repeat(5000);
+    let page = t
+        .browser
+        .post_form_cross_site(CALLBACK, &[("code", &long), ("state", "s")])
+        .await;
+    assert!(auth_error(&page).contains("could not be matched"));
+
+    // Nothing but a form is read, and no more than 64 KB of one: neither becomes a relay.
+    let too_big = "y".repeat(70_000);
+    let page = t
+        .browser
+        .post_form_cross_site(CALLBACK, &[("state", "s"), ("padding", &too_big)])
+        .await;
+    assert!(auth_error(&page).contains("no `state`"));
+}
+
+#[tokio::test]
+async fn an_error_answer_by_post_is_the_error_a_get_would_give() {
+    let idp = FakeIdp::start().await;
+    let mut t = build(&idp, |_| {}, ArkClientEvents::new());
+    let answer = |state: String| {
+        vec![
+            ("error".to_string(), "login_required".to_string()),
+            (
+                "error_description".to_string(),
+                "the user is not signed in.".to_string(),
+            ),
+            ("state".to_string(), state),
+            ("iss".to_string(), idp.issuer.clone()),
+        ]
+    };
+    let state_of = |challenge: &Page| param(&challenge.location(), "state").unwrap();
+
+    // By GET, as ever.
+    let challenge = t.browser.get("/login").await;
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(answer(state_of(&challenge)))
+        .finish();
+    let by_get = auth_error(&t.browser.get(&format!("{CALLBACK}?{query}")).await);
+    assert_eq!(by_get, "login_required: the user is not signed in.");
+
+    // By POST with the cookie.
+    let challenge = t.browser.get("/login").await;
+    let fields = answer(state_of(&challenge));
+    let page = t.browser.post_form(CALLBACK, &borrowed(&fields), &[]).await;
+    assert_eq!(auth_error(&page), by_get);
+
+    // By POST from the provider's page: relayed, then the same error.
+    let challenge = t.browser.get("/login").await;
+    let fields = answer(state_of(&challenge));
+    let relay = t
+        .browser
+        .post_form_cross_site(CALLBACK, &borrowed(&fields))
+        .await;
+    assert_eq!(relay.status, StatusCode::OK, "{}", relay.body);
+    let (_, relayed) = parse_form(&relay.body);
+    assert_eq!(
+        names(&relayed),
+        ["state", "iss", "error", "error_description", "ark_relay"]
+    );
+    let page = t
+        .browser
+        .post_form(CALLBACK, &borrowed(&relayed), &[])
+        .await;
+    assert_eq!(auth_error(&page), by_get);
+    assert!(page.cookie("ark_auth=").is_none());
+
+    // An error with no state names no sign-in to look for: reported as it is, never relayed.
+    let page = t
+        .browser
+        .post_form_cross_site(CALLBACK, &[("error", "access_denied")])
+        .await;
+    assert_eq!(auth_error(&page), "access_denied");
+}
+
+#[tokio::test]
+async fn a_mode_the_registration_refuses_comes_back_in_the_registered_mode() {
+    let idp = FakeIdp::start().await;
+    // The operator registered form_post; the application still asks for query by name.
+    register_mode(&idp, "form_post");
+    let mut t = build(
+        &idp,
+        |c| c.response_mode = Some("query".into()),
+        ArkClientEvents::new(),
+    );
+
+    // Refused in the registered mode, so that the refusal arrives where the other would not.
+    let (_, fields) = form_post_answer(&mut t, &idp, "/login").await;
+    assert_eq!(
+        names(&fields),
+        ["error", "error_description", "state", "iss"]
+    );
+    let relay = t
+        .browser
+        .post_form_cross_site(CALLBACK, &borrowed(&fields))
+        .await;
+    assert_eq!(relay.status, StatusCode::OK, "{}", relay.body);
+    let (_, relayed) = parse_form(&relay.body);
+    let page = t
+        .browser
+        .post_form(CALLBACK, &borrowed(&relayed), &[])
+        .await;
+    let message = auth_error(&page);
+    assert!(
+        message.starts_with(
+            "invalid_request: this client is registered for response_mode form_post; the \
+             request asked for query."
+        ),
+        "{message}"
+    );
+    assert!(page.cookie("ark_auth=").is_none());
+
+    // With nothing named, the same registration simply decides.
+    t.settings.update(|c| c.response_mode = None);
+    let (challenge, fields) = form_post_answer(&mut t, &idp, "/login").await;
+    assert_eq!(param(&challenge.location(), "response_mode"), None);
+    assert_eq!(names(&fields), ["code", "state", "iss"]);
+}
+
 #[tokio::test]
 async fn the_one_call_setup_and_a_missing_layer() {
     let idp = FakeIdp::start().await;

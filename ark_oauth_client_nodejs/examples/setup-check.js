@@ -23,6 +23,7 @@ const report = await client.checkSetup();
 console.log(`authority     ${report.authority}`);
 console.log(`client        ${report.clientId} (${report.tokenEndpointAuthMethod})`);
 console.log(`redirect_uri  ${report.redirectUri}`);
+console.log(`response_mode ${report.responseMode}`);
 console.log(`discovery     ${report.discoveryOk ? 'ok' : `FAILED — ${report.discoveryError}`}`);
 
 if (report.discoveryOk) {

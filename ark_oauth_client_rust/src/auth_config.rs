@@ -58,6 +58,13 @@ pub struct ArkAuthConfig {
     /// Where to land when the sign-in callback fails. Receives `?auth_error=…`.
     pub auth_error_path: Option<String>,
 
+    /// How the provider hands the sign-in back to `callback_path`: the .NET `ResponseMode`. Left
+    /// unset, no `response_mode` is sent and the provider uses the mode registered for the client
+    /// (the console's "Sign-in answer"), so an operator can change it without this application
+    /// being redeployed. `query` or `form_post` asks for exactly that. The callback reads the
+    /// answer from a GET or a POST whatever this says.
+    pub response_mode: Option<String>,
+
     /// Where a sign-in can be started with a link (`?returnTo=/path`).
     #[serde(default = "default_login_path")]
     pub login_path: String,
@@ -106,6 +113,7 @@ impl Default for ArkAuthConfig {
             signed_out_callback_path: None,
             signed_out_redirect_uri: None,
             auth_error_path: None,
+            response_mode: None,
             login_path: default_login_path(),
             logout_path: default_logout_path(),
             cookie_name: None,
@@ -220,6 +228,7 @@ impl ArkAuthConfig {
             redirect_uri: set(&self.redirect_uri).map(str::to_string),
             scopes: self.resolve_scopes(),
             audience: set(&self.audience).map(str::to_string),
+            response_mode: set(&self.response_mode).unwrap_or_default().to_string(),
             require_https: self.require_https_metadata,
             role_claim: self.resolve_role_claim_type(),
             ..ArkOptions::default()
@@ -280,6 +289,7 @@ mod tests {
                 "ClientSecret": "x",
                 "Scopes": ["openid", "offline_access"],
                 "CallbackPath": "/signin-oidc",
+                "ResponseMode": "form_post",
                 "RequireHttpsMetadata": false,
                 "AccountSwitch": {"RequireArkClaims": true, "AccessDeniedPath": "/Auth/Login", "ServeDefaultPage": false},
                 "MachineClientId": "ams_machine"
@@ -298,6 +308,10 @@ mod tests {
             Some("ams_machine")
         );
         assert_eq!(config.resolve_scopes(), vec!["openid", "offline_access"]);
+        assert_eq!(config.response_mode.as_deref(), Some("form_post"));
+        assert_eq!(config.to_options().response_mode, "form_post");
+        // Unset stays unset all the way to the request: the provider then decides.
+        assert_eq!(ArkAuthConfig::default().to_options().response_mode, "");
     }
 
     #[test]

@@ -6,6 +6,11 @@
 
 # Ark.oAuth.Oidc — troubleshooting matrix
 
+Start with the support lexicon: the console's **Support** page (`/{tenant}/admin/support`), the MCP
+tool `support_diagnose`, or `POST /api/oauth/v1/support/diagnose`, with what was seen word for word.
+It holds these rows and the client libraries' as records, and adds what the server sees of the
+client's registration and of the request. No match means nothing known fits.
+
 Diagnose against the provider's actual behaviour. Verify .NET changes against a running
 `Ark.oAuth.Oidc.Host` — there is **no automated .NET test project** in this repo.
 
@@ -66,6 +71,8 @@ Diagnose against the provider's actual behaviour. Verify .NET changes against a 
 | `invalid_client` on token | Wrong `token_endpoint_auth_method` vs how the client authenticates | Client record vs the request | Match the registered method (basic/post/private_key_jwt/none) | Guessing the method |
 | Client can't discover config | Wrong issuer / `BaseUrl` / tenant in the client's `Authority` | Fetch `{issuer}/.well-known/openid-configuration` | Point the client at `{BaseUrl}/{TenantId}` | Hard-coding endpoints |
 | `error=request_not_supported` at the redirect URI | The application sends a `request` object (OIDC Core §3.1.2.6); earlier releases ignored it | Audit `authorize_request_object_refused` names the client; discovery says `request_parameter_supported: false` | Send the parameters themselves, or push them with PAR. Meanwhile `ark_oauth_server:Compat:IgnoreRequestObject=true` | Leaving the switch on for good |
+| People land on the application host's own **403** page straight after signing in, at `/signin-oidc?code=…&iss=https://…`. Works on localhost | A web application firewall in front of the *application* refuses a query string that links to another host; `iss` (RFC 9207) is this server's address (ModSecurity "Off-Domain Reference/Link", OWASP CRS 931130 and derived sets) | Nothing in this server's audit trail after `authorize`; the application logs nothing. `curl -i "https://{app}/?x=https://example.com"` → 403, `…?x=example.com` → the application's answer. Console → **Support** recognises the pasted address | Console → the client → Policy → **Sign-in answer: Form post** (a browser-only application: *Fragment*). No application is redeployed where it runs `Ark.oAuth.Client` (any version) or the Python, Node or Rust client from this release | Removing `iss`; turning the firewall off; looking in claims or the access mapping |
+| `invalid_request`: "this client is registered for response_mode X; the request asked for Y" | The client has a **Sign-in answer** registered and the application names another mode: its own setting, or a Python, Node, Rust or browser client of 2.4.9 or earlier, which always names `query` | Audit `authorize_response_mode_refused` names both | Remove the response mode from the application's settings (or upgrade its client library), or set the client's Sign-in answer back to *The application decides* | Registering a mode for an application you cannot change or upgrade |
 | An application fails to read `updated_at` | It is a number of seconds since the epoch (OIDC Core §5.1); it was a date string | Decode the ID token | Read it as Unix seconds | — |
 
 ## CORS / SPA

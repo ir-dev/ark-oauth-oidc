@@ -51,8 +51,8 @@
 		<DevelopmentDependency>false</DevelopmentDependency>
 		<PackageReleaseNotes>
 Next release — sign-out names the client. Released with the provider's OpenID Connect conformance fixes
-(Ark.oAuth.Oidc, same version) and tested against them, this client and 2.4.9 alike. No API or option
-changes.
+(Ark.oAuth.Oidc, same version) and tested against them, this client and 2.4.9 alike. One new option,
+ResponseMode, and the support lexicon (ArkSupport); nothing existing in the API changes.
 
 * **The end-session request carries client_id** (RP-Initiated Logout 1.0), as the Python, Node, browser
   and Rust clients' do; the stock handler sent only the ID token it had saved. Where it had none (the
@@ -66,6 +66,30 @@ changes.
 * Against an older provider the same requests now come back to the application too: after the
   confirmation page, the provider redirects to the registered return address it can now check, where
   2.4.9 stopped at its signed-out page. Nothing else changes there. Upgrade before or after the provider.
+* **New: ark_oauth_client:ResponseMode** (unset by default, or query / form_post), the setting the Python
+  and Node clients already had. Unset, the request names no response mode, as before, and the provider
+  decides: from this release of Ark.oAuth.Oidc its operator can choose Form post for the client in the
+  console ("Sign-in answer"), which fixes the 403 below with no redeploy, on 2.4.9 too. Set, the mode
+  is named on the request, and a provider whose client is registered for another refuses the sign-in.
+  Every answer to a sign-in carries iss, the provider's address (RFC 9207), and a web application firewall that takes a link to another host in a query string for remote file
+  inclusion (ModSecurity "Off-Domain Reference/Link", OWASP CRS 931130 and the rule sets derived from
+  it) answers /signin-oidc with its own 403 before the application sees the request. It shows where the
+  application and the provider are on different hosts behind such a firewall, and never on localhost.
+  With form_post the answer arrives in the body of a POST instead. Nothing is registered for it and no
+  provider needs upgrading. On 2.4.9 and earlier the same is one line after AddArkOidcClient:
+  services.PostConfigure&lt;OpenIdConnectOptions&gt;(ArkOidcClient.OidcScheme, o =&gt; o.ResponseMode = "form_post").
+* **New: the support lexicon, Ark.oAuth.Support.ArkSupport.** The project's record of known issues
+  (what each is usually mistaken for, the cause, how to confirm it, the fix and who makes it) ships in
+  the package with a deterministic matcher: ArkSupport.Diagnose(text, status, "dotnet") for what was
+  seen (an error message, the address from the address bar, a log line), ArkSupport.Format for a
+  person, ArkSupport.Skills for the list. No model, no network; nothing known is an empty report.
+  ArkSetupModel.Diagnosis applies it to a setup page's AuthError and DiscoveryError.
+  ArkSupportProbes.ProbeCallbackAsync(redirectUri, issuer) tells, in two harmless GETs, whether a
+  firewall refuses the callback because of iss. When a sign-in callback fails with something the lexicon
+  knows for certain, one warning is logged (category Ark.oAuth.Client): "ark-support: id: title."
+  The redirect to AuthErrorPath and its auth_error are unchanged. The same lexicon is in every Ark
+  client (ark-doctor in Python and Node) and on the provider's console Support page.
+* ArkSetupModel gains ResponseMode (null when the application names none) and UnsupportedResponseMode.
 
 2.4.9 — security fixes. No API is removed or renamed and nothing has to be configured, but some
 requests that used to pass are now refused:
@@ -318,6 +342,21 @@ carries a readme, an SPDX license expression and a symbol package.
 		<None Include="API-GUIDE.md" Pack="true" PackagePath="" />
 		<None Include="TROUBLESHOOTING.md" Pack="true" PackagePath="" />
 		<None Include="MIGRATION.md" Pack="true" PackagePath="" />
+	</ItemGroup>
+
+	<!-- ==============================================================================
+		Ark Support: the lexicon of known issues and the matcher over it (ArkSupport.Diagnose).
+
+		One source file and one JSON file, kept in agents/agent-002-support and compiled into this
+		assembly and into Ark.oAuth.Oidc alike. They are linked rather than referenced as an
+		assembly because an application may hold both packages, and two packages cannot ship the
+		same DLL. Here the types live in Ark.oAuth.Support; the server defines ARK_SUPPORT_SERVER
+		and gets Ark.oAuth.Oidc.Support. Anything that builds this project therefore needs
+		agents/ in its checkout or Docker context, as the server already does.
+	     ============================================================================== -->
+	<ItemGroup>
+		<Compile Include="..\..\agents\agent-002-support\dotnet\ArkSupportCore.cs" Link="Support\ArkSupportCore.cs" />
+		<EmbeddedResource Include="..\..\agents\agent-002-support\lexicon\ark-support-lexicon.json" LogicalName="ark-support-lexicon.json" Link="Support\ark-support-lexicon.json" />
 	</ItemGroup>
 
 	<!-- ==============================================================================

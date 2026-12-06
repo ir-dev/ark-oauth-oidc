@@ -191,12 +191,36 @@ namespace Ark.oAuth.Oidc.Endpoints
 
             // --- from here on, errors go back to the client ---
             var state = p.GetValueOrDefault("state");
-            var responseMode = p.GetValueOrDefault("response_mode");
-            if (string.IsNullOrEmpty(responseMode)) responseMode = "query";
-            if (responseMode is not ("query" or "fragment" or "form_post"))
+            // The mode the request names; failing that the one the client is registered for
+            // (console: Sign-in answer); failing that the default of the code flow, query.
+            var requestedMode = p.GetValueOrDefault("response_mode");
+            var registeredMode = ArkResponseModes.Registered(client);
+            var responseMode = string.IsNullOrEmpty(requestedMode) ? registeredMode ?? ArkResponseModes.Query : requestedMode;
+            if (!ArkResponseModes.IsKnown(responseMode))
             {
                 await _grants.MarkParConsumedAsync(requestUri!);
-                return Fail(redirectUri!, "query", OAuthErrorCodes.InvalidRequest, "unsupported response_mode.", state, ep);
+                return Fail(redirectUri!, registeredMode ?? ArkResponseModes.Query, OAuthErrorCodes.InvalidRequest, "unsupported response_mode.", state, ep);
+            }
+            if (registeredMode != null && responseMode != registeredMode)
+            {
+                // A registration changed through another instance in the last few seconds.
+                client = await FreshClientAsync(client);
+                registeredMode = ArkResponseModes.Registered(client);
+            }
+            if (registeredMode != null && responseMode != registeredMode)
+            {
+                // Refused, never answered in the mode asked for: the operator registered the other
+                // one because this one does not arrive (a firewall in front of the application that
+                // takes iss=https://… in a query string for an attack). The refusal itself goes back
+                // in the registered mode, so that it does arrive, and names both.
+                if (!ownForm)
+                    _da.Log("authorize_response_mode_refused", tenant.tenant_id,
+                        $"response_mode {responseMode} refused: {client.client_id} is registered for {registeredMode}",
+                        $"client: {client.client_id}", "warn");
+                await _grants.MarkParConsumedAsync(requestUri!);
+                return Fail(redirectUri!, registeredMode, OAuthErrorCodes.InvalidRequest,
+                    $"this client is registered for response_mode {registeredMode}; the request asked for {responseMode}. " +
+                    "Remove the response mode from the application's settings, or change the client's Sign-in answer.", state, ep);
             }
 
             try

@@ -42,6 +42,18 @@ Caller: the operator's console session, or a `client_credentials` token issued t
 - The IdP is itself an MCP server (after 2.4.2, [MCP.md](https://github.com/ir-dev/ark-oauth-oidc/blob/main/Ark.oAuth.Oidc/Ark.oAuth.Oidc/MCP.md)): `/ark-idp/mcp` sets it up (bearer = setup code) and is the operator's level afterwards, `/{tenant}/mcp` administers a tenant, `/{tenant}/mcp/{client_id}` is one application. Request a token with `resource` = the endpoint; `mcp.read` looks, `mcp.manage` changes. Start with `setup_status`, `host_overview` or `tenant_overview`. `{endpoint}/server-card` and `{endpoint}/config` are public.
 - Up to 2.4.2, and to keep the tool list your own, an agent that must manage the IdP goes through a gateway MCP server that alone holds the machine credential. A browser sign-in by a third-party MCP client is not bound to that third-party server: there `resource` is ignored on the authorization code flow.
 
+## When something fails: diagnose before you change anything (after 2.4.9)
+
+Most sign-in failures are one of a known set and look like something else (a missing access mapping reads like a wrong password; a firewall's 403 at the callback reads like a missing claim; a proxy that hides https reads like an unregistered redirect URI). They are recorded as **skills** in one JSON lexicon, [ark-support-lexicon.json](https://github.com/ir-dev/ark-oauth-oidc/blob/main/agents/agent-002-support/lexicon/ark-support-lexicon.json): `looks_like`, `cause`, `confirm` steps (command and expected result), `fix` steps with who makes each (`developer`, `operator`, `hosting`) and the exact setting per library, and `avoid`. Matching is deterministic (substrings, [MATCHING.md](https://github.com/ir-dev/ark-oauth-oidc/blob/main/agents/agent-002-support/MATCHING.md)); no match means nothing known fits, so say so and do not invent a cause.
+
+- Give it what was seen, word for word (message, address from the address bar, log line), the HTTP status and the library (`server`, `dotnet`, `python`, `node`, `browser`, `rust`). Cut the value of any `code=`, token or secret first.
+- Python: `ark-doctor "<text>" --status 403`. Node: `npx ark-doctor "<text>" --status 403`. Both: `ark-doctor --list`, `--skill <id>`, `probe-callback <redirect_uri> <issuer>`.
+- .NET: `Ark.oAuth.Support.ArkSupport.Diagnose(text, status, "dotnet")`, `ArkSupport.Format(report)`, `ArkSupportProbes.ProbeCallbackAsync(redirectUri, issuer)`. Browser: `diagnose(text, { status })`. Rust: `ark_oauth_client::support::diagnose`.
+- Identity server: MCP tools `support_diagnose` and `support_skills` (they add what the server sees of the client's registration and of the request); `POST /api/oauth/v1/support/diagnose`; console page `/{tenant}/admin/support`.
+- No package at hand: the Agent Skill [ark-idp-support](https://github.com/ir-dev/ark-oauth-oidc/tree/main/agents/agent-002-support/skills/ark-idp-support) (`SKILL.md`, the lexicon, `scripts/diagnose.py`, standard library only).
+- Confirm with the skill's steps before fixing. Apply only the fix that belongs to whoever you act for. Never apply anything listed under `avoid`: every fix keeps the check that failed.
+- 403 from the application's own web server at `/signin-oidc?code=…&iss=https://…`, on a deployed host only: a firewall reads `iss` (RFC 9207) as a link to another site. Fix on the identity server, no redeploy: console → the client → Policy → **Sign-in answer: Form post** (`response_mode` on the client record; *Fragment* for a browser-only app). Or in the app: .NET `ResponseMode`, Python and Rust `response_mode`, Node `responseMode` = `form_post`. Never remove `iss`.
+
 ## Rules that cost the most time
 
 - Map the user to the client, or sign-in fails exactly like a wrong password.
@@ -60,6 +72,7 @@ Caller: the operator's console session, or a `client_credentials` token issued t
 - [System-prompt context block](https://github.com/ir-dev/ark-oauth-oidc/blob/main/README.md#4-context-block-for-a-system-prompt)
 - [Server package README](https://github.com/ir-dev/ark-oauth-oidc/blob/main/Ark.oAuth.Oidc/Ark.oAuth.Oidc/README.md)
 - [Server AI-PROMPT](https://github.com/ir-dev/ark-oauth-oidc/blob/main/Ark.oAuth.Oidc/Ark.oAuth.Oidc/AI-PROMPT.md), [AI-RECIPES](https://github.com/ir-dev/ark-oauth-oidc/blob/main/Ark.oAuth.Oidc/Ark.oAuth.Oidc/AI-RECIPES.md), [API-GUIDE](https://github.com/ir-dev/ark-oauth-oidc/blob/main/Ark.oAuth.Oidc/Ark.oAuth.Oidc/API-GUIDE.md)
+- [Ark Support: the lexicon of known issues, where it runs, how to add a skill](https://github.com/ir-dev/ark-oauth-oidc/blob/main/agents/agent-002-support/README.md)
 - [Agents, A2A and MCP: the flows drawn, with recorded tokens and limits](https://ir-dev.github.io/ark-oauth-oidc/agents.html), and the reference, [A2A.md](https://github.com/ir-dev/ark-oauth-oidc/blob/main/Ark.oAuth.Oidc/Ark.oAuth.Oidc/A2A.md)
 - [.NET client AI-PROMPT](https://github.com/ir-dev/ark-oauth-oidc/blob/main/Ark.oAuth.Oidc/Ark.oAuth.Client/AI-PROMPT.md)
 - [Python client AI-PROMPT](https://github.com/ir-dev/ark-oauth-oidc/blob/main/ark_oauth_client_py/AI-PROMPT.md)

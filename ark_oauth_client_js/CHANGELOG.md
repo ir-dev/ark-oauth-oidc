@@ -2,7 +2,45 @@
 
 ## Next release
 
-No change to this package. It is released with the provider's OpenID Connect conformance fixes
+- **`responseMode` is unset by default, and no `response_mode` is sent.** It used to default to
+  `'query'` and send it. With none in the request, the provider uses the mode its operator
+  registered for the client (console: Clients → the client → Policy → Sign-in answer), and `query`
+  where none is registered, which is every provider before this release: nothing changes against an
+  older one. The answer is read from the query string or the fragment, whichever it arrives in, and
+  removed from the address bar as before. An app that sets `'query'` or `'fragment'` keeps sending
+  it; the provider refuses a request that names a mode other than the registered one, and its
+  description (`this client is registered for response_mode …; the request asked for ….`) is on the
+  `ArkOAuthError`. `'form_post'` is still refused: it needs a server.
+- **Why:** a firewall in front of an app can answer the callback
+  `/signin-oidc?code=…&state=…&iss=https://…` with its own 403, because it reads `iss` as a link to
+  another host. For a browser app the fix is the fragment, and an operator can now choose it for one
+  client with no redeploy. README: *Behind a web application firewall*.
+- **Ark Support.** The package carries the lexicon of known issues that the provider and every Ark
+  client library share, and the matcher over it: `diagnose(text, { status, library, max })`,
+  `formatReport(report, library)`, `skills()`, `skill(id)`, `lexiconVersion()`, from the package
+  root and from the new entry point `ark-oauth-client-js/support`. Paste an error, a URL or a log
+  line and get the cause and the fix. It is local and deterministic. There is no command and no
+  network probe in this package: `ark-doctor` ships with the Node and Python clients.
+- **`error.support`.** Every `ArkError` has it, `null` by default. When a sign-in callback or
+  discovery fails with something the lexicon knows for certain, the client sets it to the match and
+  logs one line with `console.warn`: `ark-support: <id>: <title>.` No error type, message or status
+  changed. The lexicon is loaded for this with a dynamic `import()`, so a bundler puts it in a chunk
+  of its own that a working sign-in never fetches; the single-file `dist/` builds carry it whole.
+- `checkSetup()` reports `responseMode: 'provider decides'` when none is set, and holds the mode
+  against the provider's `response_modes_supported` only when one is.
+- `signinRedirect({ responseMode })` and `signinPopup({ responseMode })` now check the value as the
+  setting is checked. `'form_post'` for one sign-in used to be sent to the provider, which then
+  posted an answer no single-page app could receive; it is an `ArkConfigError` instead.
+- Types: `responseMode` is `'query' | 'fragment' | null` in the options, the configuration and the
+  transaction; `ArkError.support`; the support module's types in `types/support.d.ts`.
+
+Upgrading: nothing to do, unless your code reads `ark.config.responseMode` or a transaction's
+`responseMode` and expects `'query'` there. It is now `null` when the app set none.
+
+The test stub registers a response mode per client as the provider does (it applies when the
+request names none and refuses a different one) and answers `form_post` with a page that posts.
+
+This package is also released with the provider's OpenID Connect conformance fixes
 (`Ark.oAuth.Oidc`, same version) and was tested against them, this version and 2.4.9 alike, with a
 plain page and the React sample: sign-in, refresh, UserInfo, `signoutRedirect()` with the ID token
 and with `client_id` only, and the `prompt=login` account switch. What an application can see:

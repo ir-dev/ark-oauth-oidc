@@ -9,7 +9,9 @@ import { createHash, createPublicKey, generateKeyPairSync, randomUUID, sign as c
  * `iss` on the authorization response (RFC 9207); public clients authenticating with `client_id`
  * alone and PKCE S256 required; refresh-token rotation where replaying a retired token revokes the
  * family; `prompt=none`/`prompt=login`; `updated_at` as a JSON number (epoch seconds); RP-initiated
- * logout as the server answers it (see the logout route); and CORS exactly where the server grants
+ * logout as the server answers it (see the logout route); the response mode registered for a client
+ * (console: Sign-in answer), which applies when a request names none and refuses a different one;
+ * `form_post` as a page that posts the answer; and CORS exactly where the server grants
  * it: discovery, JWKS, token and userinfo, never revoke. (Node's fetch does not enforce CORS; the
  * headers are here so a browser run against this stub behaves like one against the real server.)
  *
@@ -24,9 +26,10 @@ const leftHalfHash = (value) => {
 };
 
 export class StubIdp {
-  constructor({ tenant = 'test_idp', corsOrigins = ['http://127.0.0.1:5173'] } = {}) {
+  constructor({ tenant = 'test_idp', corsOrigins = ['http://127.0.0.1:5173'], port = 0 } = {}) {
     this.tenant = tenant;
     this.corsOrigins = corsOrigins;
+    this.listenPort = port; // 0: any free port. A browser run needs one it can be told beforehand.
     this.keys = [];
     this.addKey('key-1');
     this.rogueKey = this.#makeKey('rogue');
@@ -51,7 +54,9 @@ export class StubIdp {
       'spa-app': {
         redirectUris: ['http://127.0.0.1:5173/signin-oidc'],
         postLogoutRedirectUris: ['http://127.0.0.1:5173/signout-callback-oidc'],
-        grants: ['authorization_code', 'refresh_token']
+        grants: ['authorization_code', 'refresh_token'],
+        // 'query', 'fragment' or 'form_post' once an operator has chosen one; null leaves it to the app.
+        responseMode: null
       }
     };
   }
@@ -80,7 +85,7 @@ export class StubIdp {
 
   async listen() {
     this.server = createServer((req, res) => this.#handle(req, res).catch((error) => this.#json(req, res, 500, { error: 'server_error', error_description: error.message })));
-    await new Promise((resolve) => this.server.listen(0, '127.0.0.1', resolve));
+    await new Promise((resolve) => this.server.listen(this.listenPort, '127.0.0.1', resolve));
     this.port = this.server.address().port;
     this.baseUrl = `http://127.0.0.1:${this.port}`;
     this.issuer = `${this.baseUrl}/${this.tenant}`;
@@ -231,7 +236,7 @@ export class StubIdp {
           end_session_endpoint: `${this.issuer}/oauth2/logout`,
           scopes_supported: ['openid', 'profile', 'email', 'offline_access'],
           response_types_supported: ['code'],
-          response_modes_supported: ['query', 'fragment', 'form_post'],
+          response_modes_supported: this.misbehave.responseModesSupported ?? ['query', 'fragment', 'form_post'],
           grant_types_supported: ['authorization_code', 'refresh_token', 'client_credentials'],
           id_token_signing_alg_values_supported: ['RS256'],
           token_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post', 'private_key_jwt', 'none'],
@@ -255,14 +260,43 @@ export class StubIdp {
       if (!client.redirectUris.includes(p.redirect_uri)) {
         return this.#json(req, res, 400, { error: 'invalid_request', error_description: 'redirect_uri does not match a registered value.' });
       }
+      // As the server chooses it (OidcAuthorizeController): the mode the request names; failing
+      // that the one the client is registered for; failing that the default of the code flow.
+      const modes = ['query', 'fragment', 'form_post'];
+      const registered = modes.includes(client.responseMode) ? client.responseMode : null;
+      const mode = p.response_mode || registered || 'query';
       const back = new URL(p.redirect_uri);
-      const respond = (params) => {
+      const respond = (params, via = mode) => {
         const target = new URLSearchParams({ ...params, ...(p.state ? { state: p.state } : {}), iss: this.misbehave.responseIss ?? this.issuer });
-        if (p.response_mode === 'fragment') back.hash = target.toString();
+        if (via === 'form_post') {
+          // The answer travels in the body of a POST the browser makes from this page.
+          const attr = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+          const inputs = [...target].map(([k, v]) => `<input type="hidden" name="${attr(k)}" value="${attr(v)}">`).join('');
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+          return res.end(
+            `<!DOCTYPE html><html><body><form method="post" action="${attr(p.redirect_uri)}">${inputs}` +
+              '<noscript><button type="submit">Continue</button></noscript></form><script>document.forms[0].submit()</script></body></html>'
+          );
+        }
+        if (via === 'fragment') back.hash = target.toString();
         else for (const [k, v] of target) back.searchParams.set(k, v);
         res.writeHead(302, { Location: back.toString() });
         res.end();
       };
+      if (!modes.includes(mode)) return respond({ error: 'invalid_request', error_description: 'unsupported response_mode.' }, registered ?? 'query');
+      if (registered && mode !== registered) {
+        // Refused, and the refusal goes back in the registered mode: the operator chose it because
+        // the other one does not arrive.
+        return respond(
+          {
+            error: 'invalid_request',
+            error_description:
+              `this client is registered for response_mode ${registered}; the request asked for ${mode}. ` +
+              "Remove the response mode from the application's settings, or change the client's Sign-in answer."
+          },
+          registered
+        );
+      }
       if (this.misbehave.authorizeError) return respond({ error: this.misbehave.authorizeError, error_description: 'refused by the stub.' });
       if (!p.code_challenge || p.code_challenge_method !== 'S256') return respond({ error: 'invalid_request', error_description: 'code_challenge is required (PKCE).' });
 

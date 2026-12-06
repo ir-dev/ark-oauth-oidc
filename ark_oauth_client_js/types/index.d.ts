@@ -63,7 +63,15 @@ export interface ArkClientOptions {
   postLogoutRedirectUri?: string | null;
   /** Default ['openid', 'profile', 'email', 'offline_access']. offline_access is what produces a refresh token. */
   scopes?: string[];
-  responseMode?: 'query' | 'fragment';
+  /**
+   * How the provider hands the sign-in back. Leave it unset: no `response_mode` is then sent and
+   * the provider uses the mode registered for this client (console: Sign-in answer), `query` where
+   * none is. The answer is read from the query string or the fragment, whichever it arrives in.
+   * Set `'query'` or `'fragment'` to ask for one; the provider refuses a request that names a mode
+   * other than the registered one. `'fragment'` is the one to use behind a firewall that refuses
+   * the callback URL: a fragment never reaches a server. `form_post` needs a server and is refused.
+   */
+  responseMode?: 'query' | 'fragment' | null;
   prompt?: string | null;
   acrValues?: string | null;
   extraAuthorizationParams?: Record<string, string> | null;
@@ -108,7 +116,8 @@ export interface NormalizedConfig {
   readonly redirectUri: string;
   readonly postLogoutRedirectUri: string | null;
   readonly scopes: readonly string[];
-  readonly responseMode: 'query' | 'fragment';
+  /** Null when the app asked for none: the provider decides. */
+  readonly responseMode: 'query' | 'fragment' | null;
   readonly storage: ArkClientOptions['storage'];
   readonly automaticRefresh: boolean;
   readonly refreshBeforeSeconds: number;
@@ -191,7 +200,8 @@ export interface SigninOptions {
   scopes?: string[];
   maxAge?: number;
   acrValues?: string;
-  responseMode?: 'query' | 'fragment';
+  /** For this sign-in only; overrides the `responseMode` setting. Null asks for none. */
+  responseMode?: 'query' | 'fragment' | null;
   redirectUri?: string;
   /** Extra authorization parameters; they cannot replace state, nonce or PKCE. */
   extra?: Record<string, string>;
@@ -220,7 +230,8 @@ export interface AuthorizationTransaction {
   nonce: string | null;
   codeVerifier: string;
   redirectUri: string;
-  responseMode: 'query' | 'fragment';
+  /** The mode this sign-in asked for, or null when it left the choice to the provider. */
+  responseMode: 'query' | 'fragment' | null;
   scope: string;
   maxAge: number | null;
   returnTo: string;
@@ -236,7 +247,8 @@ export interface SetupReport {
   webCrypto: boolean;
   storage: string;
   scopes: string[];
-  responseMode: string;
+  /** `'query'`, `'fragment'`, or `'provider decides'` when the app names none. */
+  responseMode: 'query' | 'fragment' | 'provider decides';
   redirectUri: string;
   postLogoutRedirectUri: string | null;
   adminConsoleUrl: string;
@@ -403,10 +415,24 @@ export function base64UrlDecode(value: string): Uint8Array;
 export function randomToken(bytes?: number): string;
 
 // ---------------------------------------------------------------------------
+// Ark Support: the lexicon of known issues. Also at 'ark-oauth-client-js/support'.
+// ---------------------------------------------------------------------------
+
+import type { ArkSupportMatch } from './support.js';
+export * from './support.js';
+
+// ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
 
-export class ArkError extends Error {}
+export class ArkError extends Error {
+  /**
+   * The known issue this failure is, or null. Set when a sign-in callback or discovery fails with
+   * something the support lexicon recognises for certain (a `high` match); one line naming it is
+   * logged with `console.warn` at the same time. See `diagnose()`.
+   */
+  support: ArkSupportMatch | null;
+}
 export class ArkConfigError extends ArkError {}
 export class ArkOAuthError extends ArkError {
   constructor(error: string, description?: string | null, options?: { status?: number; endpoint?: string | null; errorUri?: string | null; body?: unknown });

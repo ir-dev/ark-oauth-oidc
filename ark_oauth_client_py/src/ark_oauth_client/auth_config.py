@@ -128,6 +128,14 @@ class ArkAuthConfig:
     #: Where to land when the sign-in callback fails. Receives ``?auth_error=…``.
     auth_error_path: Optional[str] = None
 
+    #: How the provider hands the sign-in back to ``callback_path``: ``query`` (in the callback
+    #: URL), ``form_post`` (in the body of a POST the browser makes from the provider's page) or
+    #: ``fragment``. Left unset, which is the default, no ``response_mode`` is sent and the provider
+    #: answers in the mode registered for this client, so its operator can change it without this
+    #: application being redeployed. The callback reads a GET and a POST alike, whatever is set
+    #: here. Same setting as ``ResponseMode`` in the .NET client and ``responseMode`` in Node.
+    response_mode: Optional[str] = None
+
     #: Where an unauthenticated user is sent to start a sign-in.
     login_path: str = "/login"
 

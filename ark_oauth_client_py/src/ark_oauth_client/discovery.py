@@ -9,6 +9,7 @@ issuer is the only thing an Ark application has to be told.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from typing import Any, Dict, Optional, Tuple
@@ -17,6 +18,9 @@ from urllib.parse import urlsplit
 from .config import require_https_authority
 from .errors import ArkConfigError, ArkOAuthError
 from .http import get_json
+from .support.hints import note_failure
+
+_log = logging.getLogger(__name__)
 
 __all__ = ["MetadataResolver", "discovery_urls", "check_issuer", "ArkDiscoveryCache"]
 
@@ -86,7 +90,13 @@ class MetadataResolver:
                 return hit[0]
             # A failed lookup is not cached, or one restart during a provider outage would wedge
             # the application for the whole TTL.
-            metadata = self._fetch(key)
+            try:
+                metadata = self._fetch(key)
+            except Exception as error:
+                # The same error goes on up. A known cause gets one line in the log beside it and
+                # is left on the error as `support`.
+                note_failure(error, _log)
+                raise
             self._cache[key] = (metadata, time.monotonic())
             return metadata
 
