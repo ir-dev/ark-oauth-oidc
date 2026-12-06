@@ -13,7 +13,7 @@ namespace Ark.oAuth.Oidc.Protocol
     ///
     /// Safe on several instances at once: each run deletes only rows already expired, so two
     /// instances racing simply find less to do. A run that fails — no database yet while the
-    /// setup wizard is up, a transient outage — is logged and tried again next interval.
+    /// Ark.WayMaker is up, a transient outage — is logged and tried again next interval.
     /// </summary>
     public sealed class ArkGrantCleanupService : BackgroundService
     {
@@ -30,7 +30,7 @@ namespace Ark.oAuth.Oidc.Protocol
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            // Not at start-up: the first requests bootstrap the database, and the wizard may not
+            // Not at start-up: the first requests bootstrap the database, and the Ark.WayMaker may not
             // have written a connection string yet. Spread by up to a minute, so several instances
             // started by one deployment do not all run the same deletes in the same second.
             var delay = TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(Random.Shared.Next(0, 60));

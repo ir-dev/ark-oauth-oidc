@@ -130,6 +130,17 @@ cause after an upgrade, and three things an operator checks before upgrading (be
   RFC 7591, like default_max_age: a request that names the registered mode, or none, behaves exactly
   as the specifications describe, and iss is never dropped. A save that does not carry response_mode
   leaves it alone.
+* **New: a sign-in answer for the whole server, asked at setup.** Oidc:DefaultResponseMode (empty or
+  query: the default of the code flow; form_post). The Ark.WayMaker asks for it in Protocol and security
+  as "Sign-in answer", and so do the setup tools and Ark Pilot (protocol.default_response_mode). The
+  order is: the mode the request names, the client's own Sign-in answer, this default, the query
+  string. The default refuses nothing, and reaches only a client with a secret or a key at an http(s)
+  redirect URI: a browser-only or native application keeps the query string. Unset, nothing changes.
+* **The first-run setup is now called Ark.WayMaker** (Isaiah 43:19), in the page, the log, the
+  documentation and the code. Its address (/ark-idp/setup), its API and every Setup:* setting are
+  unchanged. Three things a script could have depended on did change: the page's own files are
+  /ark-idp/setup/assets/waymaker.css and waymaker.js; the audit line of an install says via: waymaker;
+  and Ark Pilot's status names the page's address as "waymaker".
 * **New: Ark Support.** The package carries a lexicon of known issues (agents/agent-002-support in the
   repository: what each is usually mistaken for, the cause, how to confirm it, the fix and who makes
   it) and a deterministic matcher over it: no model, no network. The operator pastes what was seen on
@@ -167,16 +178,16 @@ configuration are as in 2.4.2.
   refuses a client that has a credential (Oidc:AllowConfidentialClientsAtV1Token while one is still on v1).
   An account another tenant manages cannot be made an administrator over MCP. All of it, with what to check
   before and after upgrading, is under "Next release" in MIGRATION.md.
-* **Set the server up with an agent.** While it is unconfigured, /ark-idp/mcp offers the setup wizard
+* **Set the server up with an agent.** While it is unconfigured, /ark-idp/mcp offers the Ark.WayMaker
   as tools, with the setup code as the bearer token. Values are collected section by section, in any
   order and over several conversations, each with who supplied it; tested; reviewed; and installed
   only as reviewed. The administrator sets their own password through a one-time link.
 * **A setup link, for whoever cannot read the server log.** With ark_oauth_server:Setup:AccessKey set
-  (16 characters or more), {address}/ark-idp/setup#key={AccessKey} opens the wizard with the setup code
+  (16 characters or more), {address}/ark-idp/setup#key={AccessKey} opens the Ark.WayMaker with the setup code
   filled in, through POST /ark-idp/setup/api/code. The setup code is then derived from the key: the same
   on every instance and after every restart. Wrong keys are answered one a second, past 20 waiting with
   429, and each code handed out is logged. Once setup is finished the link answers 404 like the rest of
-  the wizard. Without the setting nothing changes.
+  the Ark.WayMaker. Without the setting nothing changes.
 * **Three levels after that**, each its own endpoint: /ark-idp/mcp for the operator, /{tenant}/mcp
   for a tenant's administrator (applications, people, access, agents, sessions, keys, audit), and
   /{tenant}/mcp/{client_id} for one application, its people and the agents it lists. The machine
@@ -192,7 +203,7 @@ configuration are as in 2.4.2.
   null, which is every existing one, is the operator.
 * **Every change over MCP, and every call refused for want of permission, is recorded**, whatever
   EnableLogTrace says.
-* **The onboarding agent is included.** The setup wizard's first page links to Ark Pilot (/ark-agent),
+* **The onboarding agent is included.** The Ark.WayMaker's first page links to Ark Pilot (/ark-agent),
   which collects the same answers in a chat, hands sections to colleagues by link, and shows what is
   waiting for a person. It runs only while the server is unconfigured; a configured server has no route,
   client or thread of it. No model is used unless ark_onboarding_agent:Llm names one. The package
@@ -214,15 +225,15 @@ configuration are as in 2.4.2.
 * **Schema:** four nullable columns and two catalogue scopes, added on the first start.
 * **Fixed:** on a new database, a host with AddArkWebhooks() whose first request came some seconds
   after start-up never got its schema, and every request failed. No new dependency.
-* **Fixed:** setup (the wizard, the setup tools and Ark Pilot) could finish without a default password
+* **Fixed:** setup (the Ark.WayMaker, the setup tools and Ark Pilot) could finish without a default password
   for new users, and the console then refused to add anybody. Unless new people get an activation
-  email, setup now requires one: the wizard marks the field, and setup_status lists
+  email, setup now requires one: the Ark.WayMaker marks the field, and setup_status lists
   users.default_password as missing, so Ark Pilot asks for it behind its lock button. On a server
   already set up without it, set ark_oauth_server:DefaultPw and restart; the MCP overview warns.
-* **Setup leaves its keys file in the data directory.** However setup is completed (the wizard, Ark
-  Pilot or setup_complete over MCP), the server writes the wizard's Download JSON (issuer, signing
+* **Setup leaves its keys file in the data directory.** However setup is completed (the Ark.WayMaker, Ark
+  Pilot or setup_complete over MCP), the server writes the Ark.WayMaker's Download JSON (issuer, signing
   key pair, machine client id and secret) to {DataPath}/ark-idp-{tenant}-keys.json, owner-only and
-  git-ignored. setup_complete and the wizard answer with its path as keys_file; the private key is
+  git-ignored. setup_complete and the Ark.WayMaker answer with its path as keys_file; the private key is
   never sent to an agent. An earlier one is renamed, not overwritten. Not written when attaching to
   an existing database. ark_oauth_server:Setup:SaveKeysFile=false turns it off.
 * **Setup records the administrator's password.** Once the database has been seeded, the password chosen
@@ -264,7 +275,7 @@ token sees no difference.
   by, and an "agents only" filter. A label: the caller list still decides who may call whom.
   One more nullable column, clients.is_agent.
 * **An audit trail outside the server, optional.** With ark_oauth_server:Watch:Endpoint and ApiKey
-  set (the setup wizard has an "Audit trail" step that tests them), every audit line is sent,
+  set (the Ark.WayMaker has an "Audit trail" step that tests them), every audit line is sent,
   structured, to an ARK-RAPID Watch node through the Ark.Watch.Client package: sign-ins and
   refusals, tokens, revocations, sign-outs and every change made in the console or the management
   API. Agent-to-agent activity is recorded in full: each token issued or refused, who it was for,
@@ -412,7 +423,7 @@ Also fixed:
 * A tenant update no longer returns the private signing key.
 * PAR payloads are capped at 16 KB. Expired grants are purged on a timer
   (ark_oauth_server:Oidc:CleanupIntervalMinutes, default 60, 0 turns it off).
-* The setup wizard skips the setup code only for a loopback connection with a loopback Host.
+* The Ark.WayMaker skips the setup code only for a loopback connection with a loopback Host.
 
 Still open: no built-in rate limiting (rate-limit the sign-in, token, PAR, device and registration
 endpoints at your edge), no password policy, and provisioned accounts share an initial password.
@@ -421,7 +432,7 @@ The npm Node client is renamed ark-oauth-client-node from this release. The API 
 
 2.1.6 — a landing page after sign-in. Additive.
 
-* **The wizard asks where sign-in lands.** The Server step has a landing page, prefilled with the
+* **The Ark.WayMaker asks where sign-in lands.** The Server step has a landing page, prefilled with the
   public URL (which opens the console). A page of this app is stored as a path in
   ark_oauth_server:Admin:LandingUrl, so it survives a change of public URL; an address elsewhere is
   stored as given. Sign-in's own routes are refused, since landing there would loop.
@@ -432,11 +443,11 @@ The npm Node client is renamed ark-oauth-client-node from this release. The API 
   A returnUrl that is not a local path is ignored. The auth-error page's "Try again" uses it.
 * Unchanged for existing servers: no LandingUrl means / ends in the console, as it did.
 
-2.1.3 — start with nothing configured: the setup wizard. Additive.
+2.1.3 — start with nothing configured: the Ark.WayMaker. Additive.
 
 * **Two lines, no appsettings.** builder.AddArkIdp() and app.UseArkIdp(). Started with no TenantId or
   no connection string, every browser request goes to /ark-idp/setup (other requests get 503
-  setup_required), and the wizard collects the organization, logos, public URL, tenant, database
+  setup_required), and the Ark.WayMaker collects the organization, logos, public URL, tenant, database
   (SQLite / PostgreSQL / MySQL, with a connection test), the RS256 signing key (generated, 2048 to
   4096 bits, or imported from PEM), the administrator, users and SMTP (with a test message),
   protocol options, CORS origins and a machine client secret.
@@ -447,9 +458,9 @@ The npm Node client is renamed ark-oauth-client-node from this release. The API 
   hashes, the signing key only in signing_keys. settings.json is 0600, its directory ignores itself
   in git, and it sits below user secrets, environment and command line, so any value can still be
   overridden. Logos are stored beside it and served from /ark-idp/branding, so emails can show them.
-* **Not a race to the first visitor.** From the server's own machine the wizard is open; from
+* **Not a race to the first visitor.** From the server's own machine the Ark.WayMaker is open; from
   anywhere else it needs the setup code printed in the start-up log. Setup:RequireToken asks for it
-  everywhere; Setup:Enabled=false removes the wizard; Setup:DataPath moves the directory (containers).
+  everywhere; Setup:Enabled=false removes the Ark.WayMaker; Setup:DataPath moves the directory (containers).
 * **The keys, once, in a file.** The last screen downloads the issuer, the signing key pair (kid,
   public and private PEM) and the machine client id and secret as JSON or Excel (.xlsx), built in
   the browser; the server never returns the private key or the secret again.
@@ -458,27 +469,27 @@ The npm Node client is renamed ark-oauth-client-node from this release. The API 
   address. Hosts that bring Ark.oAuth.Client keep doing so (AddArkIdp(o => o.ConsoleSignIn = false),
   or the existing calls).
 * **Existing hosts are unchanged.** A server configured through appsettings or the environment never
-  sees the wizard. UseArkAuthData now puts the wizard in front of the bootstrap, so hosts built on
+  sees the Ark.WayMaker. UseArkAuthData now puts the Ark.WayMaker in front of the bootstrap, so hosts built on
   the lower-level calls get it too when they start unconfigured. An existing Ark database can be
-  attached through the wizard instead of seeded.
+  attached through the Ark.WayMaker instead of seeded.
 * New dependency: Microsoft.AspNetCore.Authentication.OpenIdConnect 9.0.x (IdentityModel stays on
   8.8.0).
 
 Also in 2.1.3 — themes and text size chosen by the viewer, and a "Powered by" mark.
 
 * **Appearance picker on every page the package draws.** Sign-in, consent, device, signed-out,
-  error, password reset, the admin console and the setup wizard all carry an Appearance button:
+  error, password reset, the admin console and the Ark.WayMaker all carry an Appearance button:
   System, Light, Dark, Midnight, Graphite, Forest, Rose, Paper, High contrast, High contrast dark,
   or Custom (light/dark mode, accent and background, with borders, muted text and button labels
   derived to stay readable). Text size from 80% to 160%, every font-size following one variable.
 * **Saved per browser, applied before first paint.** localStorage on the IdP's origin, so a choice
-  made at sign-in holds in the console, and other open tabs follow. Under the wizard's strict CSP
+  made at sign-in holds in the console, and other open tabs follow. Under the Ark.WayMaker's strict CSP
   too: values are set through CSSOM, never inline styles. Without storage, or without the script,
   the pages render exactly as before.
 * **Powered by Ark Identity Server.** The Ark shield under the sign-in card, in the console footer
-  and as the wizard's mark. New anonymous assets at /ark-admin/asset/: ark-theme.js, ark-theme.css,
+  and as the Ark.WayMaker's mark. New anonymous assets at /ark-admin/asset/: ark-theme.js, ark-theme.css,
   ark-shield-64.png, ark-shield-512.png. Optional: ark_oauth_server:ShowPoweredBy=false hides it on
-  the sign-in pages and in the console footer (the version stays); the setup wizard asks.
+  the sign-in pages and in the console footer (the version stays); the Ark.WayMaker asks.
 * The password-reset confirmation page (/oauth/PwdResetThank) is rebuilt on the shared layout; it was
   the last page of the reset flow still on its own stylesheet.
 
@@ -692,13 +703,13 @@ release notes of 2.4.1 on nuget.org: nuget.org takes 35,000 characters at most.
 			no socket, no file. It brings Ark.Watch.Core, whose one dependency, System.IO.Hashing,
 			is on the same 10.0.15 train as the packages above. The plain client rather than
 			Ark.Watch.Client.AspNetCore: that one reads its settings once at start-up, and the
-			setup wizard has to be able to supply them to a process that is already running.
+			Ark.WayMaker has to be able to supply them to a process that is already running.
 		-->
 		<PackageReference Include="Ark.Watch.Client" Version="0.1.6" />
 	</ItemGroup>
 
 	<!-- ==============================================================================
-		The onboarding agent (Ark Pilot): what the setup wizard's "set it up by conversation" opens.
+		The onboarding agent (Ark Pilot): what the Ark.WayMaker's "set it up by conversation" opens.
 
 		A project of its own, because it is a client of this server over MCP and must not see its
 		types; but not a package of its own. PrivateAssets="all" keeps it out of the nuspec, where a

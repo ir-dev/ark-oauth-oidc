@@ -14,7 +14,7 @@ using Microsoft.Extensions.FileProviders;
 namespace Ark.oAuth.Oidc
 {
     /// <summary>
-    /// What the setup wizard hands the first-run seed that configuration does not carry.
+    /// What the Ark.WayMaker hands the first-run seed that configuration does not carry.
     ///
     /// Everything here is a secret or is only meaningful once. The database gets the administrator's
     /// password and the machine secret as hashes and the signing key in <c>signing_keys</c>. None of it
@@ -36,7 +36,7 @@ namespace Ark.oAuth.Oidc
     }
 
     /// <summary>
-    /// Where the wizard's output lives, and how it becomes configuration.
+    /// Where the Ark.WayMaker's output lives, and how it becomes configuration.
     ///
     /// One directory — <c>ark-idp-data</c> under the content root unless
     /// <c>ark_oauth_server:Setup:DataPath</c> says otherwise — holding <c>settings.json</c>, the
@@ -51,12 +51,12 @@ namespace Ark.oAuth.Oidc
         internal const string TokenFileName = "setup-code.txt";
 
         /// <summary>
-        /// The keys file: what the wizard's last screen offers as <b>Download JSON</b>, under the same
+        /// The keys file: what the Ark.WayMaker's last screen offers as <b>Download JSON</b>, under the same
         /// name, written into the data directory by whichever route completed setup.
         /// </summary>
         public static string KeysFileName(string tenantId) => $"ark-idp-{tenantId}-keys.json";
 
-        /// <summary>The wizard's directory, absolute.</summary>
+        /// <summary>The Ark.WayMaker's directory, absolute.</summary>
         public static string DataDirectory(IConfiguration configuration, IHostEnvironment env)
         {
             var configured = configuration["ark_oauth_server:Setup:DataPath"];
@@ -76,16 +76,16 @@ namespace Ark.oAuth.Oidc
             !string.IsNullOrWhiteSpace(configuration.GetConnectionString("ArkAuthConnection"));
 
         /// <summary>
-        /// Adds the wizard's <c>settings.json</c> to the host's configuration, once.
+        /// Adds the Ark.WayMaker's <c>settings.json</c> to the host's configuration, once.
         ///
         /// Inserted directly after the last appsettings file rather than appended, so it sits
-        /// below user secrets, environment variables and the command line. Anything the wizard
+        /// below user secrets, environment variables and the command line. Anything the Ark.WayMaker
         /// wrote can still be overridden the way every other setting is, and a deployment that
         /// sets <c>ark_oauth_server__TenantId</c> in its environment keeps that value.
         ///
         /// Only possible on a configuration that is also a builder — the
         /// <see cref="ConfigurationManager"/> every <c>WebApplication</c> uses. Returns false
-        /// otherwise, and the wizard then reports that it cannot apply what it collects.
+        /// otherwise, and the Ark.WayMaker then reports that it cannot apply what it collects.
         /// </summary>
         public static bool Attach(IConfiguration configuration, IHostEnvironment env)
         {
@@ -95,7 +95,7 @@ namespace Ark.oAuth.Oidc
             var file = SettingsFile(configuration, env);
             var directory = Path.GetDirectoryName(file)!;
             // A PhysicalFileProvider needs its root to exist. Watching the nearest existing
-            // ancestor instead would create nothing for a server that never runs the wizard.
+            // ancestor instead would create nothing for a server that never runs the Ark.WayMaker.
             var root = env.ContentRootPath;
             var relative = Path.GetRelativePath(root, file);
             if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
@@ -169,7 +169,7 @@ namespace Ark.oAuth.Oidc
             try
             {
                 File.WriteAllText(ignore,
-                    "# Written by the Ark IdP setup wizard: this server's settings, secrets included.\n" +
+                    "# Written by Ark.WayMaker, the Ark IdP's first-run setup: this server's settings, secrets included.\n" +
                     "# Back it up; never commit it.\n*\n");
             }
             catch (IOException) { }
@@ -183,21 +183,21 @@ namespace Ark.oAuth.Oidc
     }
 
     /// <summary>
-    /// The first-run setup wizard.
+    /// The first-run Ark.WayMaker.
     ///
-    /// A server that starts with no tenant or no database answers every request with the wizard
+    /// A server that starts with no tenant or no database answers every request with the Ark.WayMaker
     /// — a browser is redirected to <c>/ark-idp/setup</c>, anything else gets a 503 naming it —
-    /// until the wizard has collected what the server needs, written it to
+    /// until the Ark.WayMaker has collected what the server needs, written it to
     /// <see cref="ArkIdpSettings"/>, created and seeded the database, and reloaded configuration.
     /// From the next request on, the same process is the identity provider. No restart.
     ///
     /// <b>Who may run it.</b> Whoever completes setup becomes the administrator, so an
-    /// unconfigured server exposed to a network is a race. The wizard asks for a setup code that is
+    /// unconfigured server exposed to a network is a race. The Ark.WayMaker asks for a setup code that is
     /// printed in the server's log and written beside the settings, which only someone who can see
     /// the server has. The one exception is a developer at <c>dotnet run</c>: in the Development
     /// environment, from a loopback address, with nothing to say a proxy was in between.
     /// <c>Setup:RequireToken</c> asks for it there too; <c>Setup:Enabled</c> false removes the
-    /// wizard altogether.
+    /// Ark.WayMaker altogether.
     ///
     /// <b>When it is gone.</b> A process that has run configured never offers setup again: settings
     /// that go missing, or that a slip of the hand has made unreadable, are a fault to report and not
@@ -208,7 +208,7 @@ namespace Ark.oAuth.Oidc
     ///
     /// Served by middleware rather than controllers, ahead of authentication: an unconfigured
     /// server has no scheme a controller could rely on, and a host's own pipeline need not have
-    /// anything in particular in it for the wizard to work.
+    /// anything in particular in it for the Ark.WayMaker to work.
     /// </summary>
     internal sealed class ArkSetupMiddleware
     {
@@ -274,7 +274,7 @@ namespace Ark.oAuth.Oidc
         /// <summary>
         /// Why setup is not to be offered although there is no configuration, or null when it is. A
         /// running server whose settings file was mistyped, half saved or on a volume that went away
-        /// used to fall back to the wizard for as long as that lasted, with a live database to attach to.
+        /// used to fall back to the Ark.WayMaker for as long as that lasted, with a live database to attach to.
         /// </summary>
         string? Withheld()
         {
@@ -344,7 +344,7 @@ namespace Ark.oAuth.Oidc
             {
                 if (configured || !Enabled)
                 {
-                    // Finished: the wizard is gone, and an old bookmark lands on the server instead.
+                    // Finished: the Ark.WayMaker is gone, and an old bookmark lands on the server instead.
                     if (HttpMethods.IsGet(context.Request.Method) && (rest.Value ?? "").Length <= 1)
                         context.Response.Redirect($"{context.Request.PathBase}/");
                     else
@@ -401,7 +401,7 @@ namespace Ark.oAuth.Oidc
             if (key != null)
                 where += $" Or open {SetupPath}#key=<the value of ark_oauth_server:Setup:AccessKey> on this server, which shows the code.";
             _log.LogWarning(
-                "Ark IdP is not configured yet. Open /ark-idp/setup on this server in a browser to run the setup wizard.{Where}", where);
+                "Ark IdP is not configured yet. Open /ark-idp/setup on this server in a browser to run the Ark.WayMaker.{Where}", where);
             if (keyProblem != null)
                 _log.LogError(
                     "ark_oauth_server:Setup:AccessKey is ignored: {Why}. The setup link does not work until it is put right; the setup code still does.",
@@ -797,10 +797,10 @@ namespace Ark.oAuth.Oidc
 
         static readonly Dictionary<string, (string Resource, string ContentType)> Assets = new(StringComparer.Ordinal)
         {
-            ["wizard.css"] = ("Ark.oAuth.Oidc.wwwroot.setup.wizard.css", "text/css; charset=utf-8"),
-            ["wizard.js"] = ("Ark.oAuth.Oidc.wwwroot.setup.wizard.js", "text/javascript; charset=utf-8"),
+            ["waymaker.css"] = ("Ark.oAuth.Oidc.wwwroot.setup.waymaker.css", "text/css; charset=utf-8"),
+            ["waymaker.js"] = ("Ark.oAuth.Oidc.wwwroot.setup.waymaker.js", "text/javascript; charset=utf-8"),
             // The same appearance files the sign-in pages and console load from /ark-admin/asset —
-            // served here as well because, until install, every browser request is the wizard's.
+            // served here as well because, until install, every browser request is the Ark.WayMaker's.
             ["ark-theme.css"] = ("Ark.oAuth.Oidc.wwwroot.css.ark-theme.css", "text/css; charset=utf-8"),
             ["ark-theme.js"] = ("Ark.oAuth.Oidc.wwwroot.js.ark-theme.js", "text/javascript; charset=utf-8"),
             ["ark-shield.png"] = ("Ark.oAuth.Oidc.wwwroot.img.ark-shield-64.png", "image/png")
@@ -808,7 +808,7 @@ namespace Ark.oAuth.Oidc
 
         static async Task ServePageAsync(HttpContext context, string basePath)
         {
-            var html = ReadResource("Ark.oAuth.Oidc.wwwroot.setup.wizard.html")
+            var html = ReadResource("Ark.oAuth.Oidc.wwwroot.setup.waymaker.html")
                 .Replace("{{BASE}}", WebUtility.HtmlEncode(basePath))
                 .Replace("{{VERSION}}", WebUtility.HtmlEncode(PackageVersion));
             var headers = context.Response.Headers;
@@ -931,7 +931,7 @@ namespace Ark.oAuth.Oidc
         }
 
         /// <summary>
-        /// The onboarding agent's view, for the wizard's first page to link to: where it is, and what
+        /// The onboarding agent's view, for the Ark.WayMaker's first page to link to: where it is, and what
         /// it is waiting for a person to do. Null when there is none (switched off, or MCP is).
         /// </summary>
         static object? Agent(HttpContext context, string pathBase)
@@ -1198,7 +1198,7 @@ namespace Ark.oAuth.Oidc
                     var util = new ark.net.util.EmailUtil(email.Username ?? email.From, email.Password ?? "", email.From, email.Display ?? "",
                         email.Subject ?? "", email.Smtp, email.Port ?? 587);
                     util.SendEmail(new[] { to }, Array.Empty<string>(), Array.Empty<string>(),
-                        "<p>This is a test message from the Ark IdP setup wizard. Outgoing email works.</p>",
+                        "<p>This is a test message from Ark.WayMaker, the Ark IdP's setup. Outgoing email works.</p>",
                         "Setup test", email.Display ?? "");
                 }).WaitAsync(TimeSpan.FromSeconds(30));
                 return new { ok = true, msg = $"Sent. Check the inbox of {to}." };
@@ -1237,7 +1237,7 @@ namespace Ark.oAuth.Oidc
         internal WatchPlan? NormalizeWatch(WatchSection? watch) => NormalizeWatch(watch, _env.EnvironmentName);
 
         /// <summary>
-        /// The same check, for whoever has no wizard to hand: the admin console's Audit trail page
+        /// The same check, for whoever has no Ark.WayMaker to hand: the admin console's Audit trail page
         /// uses it, so a destination is held to one rule wherever it is entered.
         /// </summary>
         internal static WatchPlan? NormalizeWatch(WatchSection? watch, string defaultEnvironment)
@@ -1299,7 +1299,7 @@ namespace Ark.oAuth.Oidc
         internal static async Task<WatchTestResult> TestWatchAsync(WatchPlan plan, string from)
         {
             var node = new Uri(plan.Endpoint).GetLeftPart(UriPartial.Path);
-            var screen = from == "console" ? "admin console" : "setup wizard";
+            var screen = from == "console" ? "admin console" : "Ark.WayMaker";
 
             string name;
             try
@@ -1388,7 +1388,7 @@ namespace Ark.oAuth.Oidc
 
         async Task CompleteAsync(HttpContext context, SetupRequest? req)
         {
-            var done = await InstallAsync(context, req, "wizard");
+            var done = await InstallAsync(context, req, "waymaker");
             var plan = done.Plan;
             await context.Response.WriteAsJsonAsync(new
             {
@@ -1425,11 +1425,11 @@ namespace Ark.oAuth.Oidc
 
         /// <summary>
         /// Checks everything, writes the settings, creates and seeds the database: the whole of
-        /// what Install does, for the wizard and for an agent alike.
+        /// what Install does, for the Ark.WayMaker and for an agent alike.
         /// </summary>
         /// <param name="context">The request that asked for it.</param>
         /// <param name="req">What was collected.</param>
-        /// <param name="via"><c>wizard</c> or <c>mcp</c>, for the audit trail.</param>
+        /// <param name="via"><c>waymaker</c> or <c>mcp</c>, for the audit trail.</param>
         /// <param name="adminByLink">
         /// The administrator sets their own password, through a link returned once. The account
         /// starts on a random password nobody has seen, so an agent that ran setup never held it.
@@ -1498,7 +1498,7 @@ namespace Ark.oAuth.Oidc
                 }
                 catch (Exception ex)
                 {
-                    // Not set up after all: take the settings back so the wizard is still there
+                    // Not set up after all: take the settings back so the Ark.WayMaker is still there
                     // to correct whatever this was, rather than a server half-configured.
                     try { File.Delete(settingsFile); } catch (IOException) { }
                     root.Reload();
@@ -1602,7 +1602,7 @@ namespace Ark.oAuth.Oidc
         }
 
         /// <summary>
-        /// Writes the keys file into the data directory: the document the wizard's <b>Download JSON</b>
+        /// Writes the keys file into the data directory: the document the Ark.WayMaker's <b>Download JSON</b>
         /// makes, in the same shape and under the same name, so that it outlives the browser tab, and
         /// an install by an agent (which is never handed the private key) leaves one as well.
         ///
@@ -1627,7 +1627,7 @@ namespace Ark.oAuth.Oidc
                 rsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(plan.PublicKey), out _);
                 var keys = new JsonObject
                 {
-                    ["_about"] = "Written by the Ark IdP setup into its data directory: the same as the wizard's Download JSON. " +
+                    ["_about"] = "Written by the Ark IdP setup into its data directory: the same as the Ark.WayMaker's Download JSON. " +
                                  "The private key can sign tokens as this server, the machine secret administers it and the administrator's " +
                                  "password signs in to the console: keep this file as safe as the database. A key rotated, a secret regenerated " +
                                  "or a password changed since setup is not reflected here.",
@@ -1668,7 +1668,7 @@ namespace Ark.oAuth.Oidc
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or FormatException)
             {
-                _log.LogWarning(ex, "Ark IdP setup is complete, but the keys file could not be written to {File}. The wizard's download still has it.", file);
+                _log.LogWarning(ex, "Ark IdP setup is complete, but the keys file could not be written to {File}. The Ark.WayMaker's download still has it.", file);
                 return null;
             }
         }
@@ -1771,6 +1771,17 @@ namespace Ark.oAuth.Oidc
 
         internal static void ValidateProtocol(ProtocolSection? protocol)
         {
+            // The sign-in answer: how a finished sign-in travels back when neither the application
+            // nor its registration says. Query (the default of the code flow) or a form post.
+            var answer = (protocol?.DefaultResponseMode ?? "").Trim().ToLowerInvariant();
+            if (answer == ArkResponseModes.Fragment)
+                throw new SetupException("invalid_response_mode",
+                    "A fragment reaches only an application that runs in the browser, so it cannot be the server's default. " +
+                    "Choose query or form_post here, and set Fragment on that one client in the console.", "default_response_mode");
+            if (answer.Length > 0 && answer != ArkResponseModes.Query && answer != ArkResponseModes.FormPost)
+                throw new SetupException("invalid_response_mode",
+                    $"'{protocol!.DefaultResponseMode}' is not a sign-in answer. Use query (the standard default) or form_post.", "default_response_mode");
+
             foreach (var origin in protocol?.CorsOrigins ?? new List<string>())
             {
                 if (!Uri.TryCreate(origin.Trim(), UriKind.Absolute, out var o) || o.Scheme is not ("http" or "https") ||
@@ -1905,6 +1916,8 @@ namespace Ark.oAuth.Oidc
                 ["EnableDeviceFlow"] = p.EnableDeviceFlow ?? true,
                 ["EnablePushedAuthorizationRequests"] = p.EnablePushedAuthorizationRequests ?? true,
                 ["RequirePushedAuthorizationRequests"] = p.RequirePushedAuthorizationRequests ?? false,
+                // "" is the default of the code flow, query. Written either way, so the key is there to find.
+                ["DefaultResponseMode"] = ArkResponseModes.ForServer(p.DefaultResponseMode) ?? "",
                 ["EnableDynamicRegistration"] = p.EnableDynamicRegistration ?? false,
                 ["RequireRegistrationAccessToken"] = true,
                 ["AlwaysRequireConsent"] = p.AlwaysRequireConsent ?? false,
@@ -1955,7 +1968,7 @@ namespace Ark.oAuth.Oidc
 
             return new JsonObject
             {
-                ["_about"] = "Written by the Ark IdP setup wizard. This is the server's configuration: back it up, never commit it. " +
+                ["_about"] = "Written by Ark.WayMaker, the Ark IdP's first-run setup. This is the server's configuration: back it up, never commit it. " +
                              "Any value here can be overridden by user secrets, environment variables or the command line.",
                 ["ark_setup"] = new JsonObject
                 {
@@ -2061,6 +2074,8 @@ namespace Ark.oAuth.Oidc
             public bool? EnableDeviceFlow { get; set; }
             public bool? EnablePushedAuthorizationRequests { get; set; }
             public bool? RequirePushedAuthorizationRequests { get; set; }
+            /// <summary><c>query</c> (or empty) or <c>form_post</c>: <see cref="Protocol.ArkOidcOptions.DefaultResponseMode"/>.</summary>
+            public string? DefaultResponseMode { get; set; }
             public bool? EnableDynamicRegistration { get; set; }
             public bool? AlwaysRequireConsent { get; set; }
             public bool? EnableBackChannelLogout { get; set; }
@@ -2078,7 +2093,7 @@ namespace Ark.oAuth.Oidc
         const string Registered = "Ark.oAuth.Oidc.SetupRegistered";
 
         /// <summary>
-        /// The first-run setup wizard, and the gate that sends an unconfigured server to it.
+        /// The first-run Ark.WayMaker, and the gate that sends an unconfigured server to it.
         /// <see cref="ArkExtn.UseArkAuthData"/> calls this, so a host need not; calling it again
         /// adds nothing. Place it after <c>UseRouting</c> and before authentication.
         /// </summary>

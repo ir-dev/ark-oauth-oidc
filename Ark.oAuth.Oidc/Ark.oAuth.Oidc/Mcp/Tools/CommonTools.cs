@@ -92,7 +92,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
                         registration = new
                         {
                             client_id = client.client_id,
-                            findings = Support.ArkIdpSupport.CheckClient(client, people, siblings, configured?.Host ?? call.Http.Request.Host.Host).Select(Support.ArkIdpSupport.View)
+                            findings = Support.ArkIdpSupport.CheckClient(client, people, siblings, configured?.Host ?? call.Http.Request.Host.Host, call.Config.Oidc?.DefaultResponseMode).Select(Support.ArkIdpSupport.View)
                         };
                     }
 

@@ -101,7 +101,7 @@
         public ArkEmailConfig EmailConfig { get; set; }
         /// <summary>
         /// Whether the "Powered by Ark Identity Server" mark is drawn under the sign-in card and in
-        /// the admin console's footer. On by default; the setup wizard asks. False leaves only the
+        /// the admin console's footer. On by default; the Ark.WayMaker asks. False leaves only the
         /// host's own brand on the pages users see — the console footer still names the package
         /// version, which is what an operator quotes when reporting a problem.
         /// </summary>
@@ -114,7 +114,7 @@
         public ArkAdminConsoleConfig Admin { get; set; } = new ArkAdminConsoleConfig();
         /// <summary>Who may drive the management API, and how. See <see cref="ArkManagementConfig"/>.</summary>
         public ArkManagementConfig Management { get; set; } = new ArkManagementConfig();
-        /// <summary>The first-run setup wizard. See <see cref="ArkSetupConfig"/>.</summary>
+        /// <summary>The first-run Ark.WayMaker. See <see cref="ArkSetupConfig"/>.</summary>
         public ArkSetupConfig Setup { get; set; } = new ArkSetupConfig();
         /// <summary>
         /// The audit trail sent to an ARK-RAPID Watch node. Optional: with no endpoint or no key
@@ -203,7 +203,7 @@
     /// request and never fails one: events go to an in-memory ring, a background worker ships
     /// them, and while the node is away they wait in <see cref="SpoolDirectory"/>.
     ///
-    /// The setup wizard asks for these; a server configured any other way sets them like any
+    /// The Ark.WayMaker asks for these; a server configured any other way sets them like any
     /// other setting, with the key from the environment
     /// (<c>ark_oauth_server__Watch__ApiKey</c>) rather than a file.
     /// </summary>
@@ -312,19 +312,19 @@
     }
 
     /// <summary>
-    /// The first-run setup wizard, bound from <c>ark_oauth_server:Setup</c>.
+    /// The first-run Ark.WayMaker, bound from <c>ark_oauth_server:Setup</c>.
     ///
     /// A server with no <c>TenantId</c> or no <c>ConnectionStrings:ArkAuthConnection</c> is not
-    /// configured, and while it is not, every request goes to the wizard at <c>/ark-idp/setup</c>.
-    /// The wizard writes what it collects to <c>settings.json</c> in <see cref="DataPath"/>, which
+    /// configured, and while it is not, every request goes to the Ark.WayMaker at <c>/ark-idp/setup</c>.
+    /// The Ark.WayMaker writes what it collects to <c>settings.json</c> in <see cref="DataPath"/>, which
     /// is read as configuration from then on — above appsettings.json, below user secrets,
     /// environment variables and the command line — so any value it wrote can still be overridden
-    /// the usual way. A server configured any other way never sees the wizard.
+    /// the usual way. A server configured any other way never sees the Ark.WayMaker.
     /// </summary>
     public class ArkSetupConfig
     {
         /// <summary>
-        /// False turns the wizard off: an unconfigured server then fails the way it always did,
+        /// False turns the Ark.WayMaker off: an unconfigured server then fails the way it always did,
         /// naming the missing setting. For deployments that are only ever configured by pipeline.
         /// </summary>
         public bool Enabled { get; set; } = true;
@@ -337,7 +337,7 @@
         public bool RequireToken { get; set; }
 
         /// <summary>
-        /// The directory the wizard writes to: <c>settings.json</c>, the uploaded logos and the
+        /// The directory the Ark.WayMaker writes to: <c>settings.json</c>, the uploaded logos and the
         /// setup code. Defaults to <c>ark-idp-data</c> under the content root. In a container,
         /// point it at a persistent volume — the settings are the server's configuration.
         /// </summary>
@@ -345,7 +345,7 @@
 
         /// <summary>
         /// Opens the setup link, <c>{BaseUrl}/ark-idp/setup#key={AccessKey}</c>, for someone who cannot
-        /// read the server's log: the wizard trades the key for the setup code and carries on. At least
+        /// read the server's log: the Ark.WayMaker trades the key for the setup code and carries on. At least
         /// 16 characters, from the platform's settings or a secret store and never from a committed file.
         /// With a key, the setup code is derived from it, so it is the same on every instance and after
         /// every restart. Setup finished, the link answers 404 and the key can be removed.
@@ -374,7 +374,7 @@
         /// without a <c>returnUrl</c>. A sign-in started on the way to a page goes back to that page
         /// instead. A path (<c>/dashboard</c>) is relative to this app; an absolute URL may be
         /// anywhere. Empty: the server's root, which is the console unless the host maps <c>/</c>
-        /// itself. The setup wizard asks, defaulting to the public URL.
+        /// itself. The Ark.WayMaker asks, defaulting to the public URL.
         /// </summary>
         public string LandingUrl { get; set; }
 

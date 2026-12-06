@@ -2,7 +2,7 @@
 
   <!--
     The zero-configuration host: a reference to Ark.oAuth.Oidc and two lines in Program.cs.
-    Started with nothing configured it opens the setup wizard; once that is done, it is the IdP.
+    Started with nothing configured it opens the Ark.WayMaker; once that is done, it is the IdP.
     In your own app this ProjectReference is `dotnet add package Ark.oAuth.Oidc`.
   -->
   <PropertyGroup>
@@ -17,7 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- What the wizard writes (settings, secrets, logos, the SQLite file) is this machine's, not the build's. -->
+    <!-- What the Ark.WayMaker writes (settings, secrets, logos, the SQLite file) is this machine's, not the build's. -->
     <Content Remove="ark-idp-data\**" />
     <None Remove="ark-idp-data\**" />
   </ItemGroup>

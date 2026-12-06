@@ -4,7 +4,7 @@ namespace Ark.oAuth.Oidc.Webhooks
     /// <c>ark_oauth_server:Webhooks</c>. Every value is optional and shown at its default.
     ///
     /// Read from configuration on every use rather than bound once, so a change to appsettings,
-    /// the environment or the setup wizard's settings file applies without a restart — the same
+    /// the environment or the Ark.WayMaker's settings file applies without a restart — the same
     /// rule the rest of the server follows.
     /// </summary>
     public sealed class ArkWebhookOptions

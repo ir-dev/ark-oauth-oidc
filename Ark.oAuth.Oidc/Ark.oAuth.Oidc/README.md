@@ -32,12 +32,13 @@ builder.AddArkIdp();          // the identity provider, and sign-in for its own 
 
 var app = builder.Build();
 app.UseHttpsRedirection();
-app.UseArkIdp();              // routing, CORS, setup wizard, bootstrap, auth, endpoints, in order
+app.UseArkIdp();              // routing, CORS, Ark.WayMaker, bootstrap, auth, endpoints, in order
 app.Run();
 ```
 
 `dotnet run` and open the app. With no tenant and no database configured, every page goes to the
-**setup wizard** at `/ark-idp/setup`, which collects everything the server needs:
+**Ark.WayMaker** at `/ark-idp/setup`, the first-run setup, which collects everything the server needs
+step by step and tests each part before the next:
 
 | Step | What it captures |
 |---|---|
@@ -47,19 +48,19 @@ app.Run();
 | Signing key | **Generate** an RSA key pair (2048 / 3072 / 4096) or import an existing PEM. Shows the kid and public key; the private key can be revealed or downloaded |
 | Administrator | username, name and password (with a generator) |
 | Users & email | how new users get their first password, a default password, SMTP with **Send test** |
-| Protocol & security | device flow, PAR, dynamic registration, consent, back-channel logout, session and lockout limits, CORS origins, and a generated secret for the machine client |
+| Protocol & security | device flow, PAR, the **sign-in answer** (query string, or a form post for applications behind a firewall), dynamic registration, consent, back-channel logout, session and lockout limits, CORS origins, and a generated secret for the machine client |
 | Review & install | everything on one page, then **Install** |
 
 Install writes the settings, creates and seeds the database, and reloads configuration. **The same
 running process is now the IdP**, with no restart. `/` leads to the sign-in page, and from there to
-the landing page: the admin console, unless the wizard was given another page. Anyone who signed in
+the landing page: the admin console, unless the Ark.WayMaker was given another page. Anyone who signed in
 on the way to a particular page goes back to that page instead, and a host page's "Sign in" link
-can do the same with `/ark-idp/signin?returnUrl=/that/page`. Every later start skips the wizard.
+can do the same with `/ark-idp/signin?returnUrl=/that/page`. Every later start skips the Ark.WayMaker.
 
 ### Configuring through appsettings instead
 
 A server that already has `ark_oauth_server:TenantId` and `ConnectionStrings:ArkAuthConnection`
-(from appsettings, user secrets, the environment, anything) never sees the wizard. That is the
+(from appsettings, user secrets, the environment, anything) never sees the Ark.WayMaker. That is the
 route for pipeline-built deployments, and every setting below still applies. To bring your own
 console sign-in, `Ark.oAuth.Client` in this example, use the lower-level calls:
 
@@ -80,7 +81,7 @@ app.UseStaticFiles();
 
 app.UseRouting();        // must come before UseAuthentication / UseAuthorization
 app.UseArkOidcCors();    // only needed if browser-based clients call the token endpoint
-app.UseArkAuthData();    // setup wizard (if unconfigured), then the one-time database bootstrap
+app.UseArkAuthData();    // Ark.WayMaker (if unconfigured), then the one-time database bootstrap
 app.UseArkOidcClient();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -89,7 +90,7 @@ app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Inde
 app.Run();
 ```
 
-`builder.AddArkIdp(o => o.ConsoleSignIn = false)` is the middle ground: the wizard and the
+`builder.AddArkIdp(o => o.ConsoleSignIn = false)` is the middle ground: the Ark.WayMaker and the
 pipeline, with the console's sign-in left to you.
 
 `UseRouting()` has to run before `UseAuthentication()` / `UseAuthorization()`. Without a selected
@@ -124,6 +125,7 @@ endpoint the authorization middleware cannot see the `[Authorize]` metadata it i
       "EnableDeviceFlow": true,
       "EnablePushedAuthorizationRequests": true,
       "RequirePushedAuthorizationRequests": false,
+      "DefaultResponseMode": "",              // "" = query string; "form_post" = see "How a sign-in is answered"
       "EnableDynamicRegistration": false,
       "RequireRegistrationAccessToken": true,
       "AlwaysRequireConsent": false,
@@ -461,6 +463,19 @@ this setting; earlier versions of those name `query`, so upgrade them first). A 
 application gets *Fragment*. The same firewall in front of *this* server refuses a URL `client_id`
 (MCP clients) on `/authorize`; there the rule has to be switched off for the server's host.
 
+**For the whole server:** `ark_oauth_server:Oidc:DefaultResponseMode`, which the Ark.WayMaker asks
+for in its *Protocol & security* step as **Sign-in answer** (setup tools and Ark Pilot:
+`protocol.default_response_mode`). Empty or `query` is the default of the code flow. `form_post` is for
+a server whose applications all sit behind such a firewall, so that nobody has to remember the setting
+client by client. The order is: the mode the request names, then the client's own *Sign-in answer*,
+then this default, then the query string. The default refuses nothing (a request that names a mode
+gets it) and reaches only an application that can read a form post: one with a secret or a key, at an
+http(s) redirect URI. A browser-only or native application keeps the query string, and gets
+*Fragment* on its own registration where it needs one. A server-side application built on something
+that cannot read a form post gets *Query string* on its own registration. It is read from
+configuration on every request, so changing it later needs no restart: edit
+`ark-idp-data/settings.json` or set the key in the environment.
+
 This is within the standards: `form_post`, `query` and `fragment` are the registered response modes,
 the per-client default is extension client metadata (RFC 7591), a request that names the registered
 mode or none behaves exactly as specified, and `iss` is never dropped.
@@ -571,7 +586,7 @@ agent-to-agent event in full (see [A2A.md](A2A.md#the-audit-trail)). The record 
 server, is tamper evident and can be searched by who, what, which client and which user.
 
 **Nothing is sent until it is configured.** With no endpoint or no key, no client is created, no
-thread is started and no file is written. Configure it in the setup wizard (the **Audit trail**
+thread is started and no file is written. Configure it in the Ark.WayMaker (the **Audit trail**
 step, which tests the address and the key before saving), or as settings:
 
 ```json
@@ -606,7 +621,7 @@ settings takes effect without a restart.
 **Changing it while the server runs.** The operator account has an **Audit trail** page in the
 console (`/{tenant_id}/admin/audit`) that shows where events go, where that setting comes from and
 this instance's counters, and changes the destination: turn it on or off, and set the address, key,
-application, environment and protocol trace. Saving tests the destination first (the wizard's test)
+application, environment and protocol trace. Saving tests the destination first (the Ark.WayMaker's test)
 and refuses one that fails, unless you choose to save it anyway for a node that is down for now.
 
 - **No restart, on every instance.** What the page saves is kept in the server's database (table
@@ -688,11 +703,11 @@ room both would have shared, and none promotes the host name to being the thing 
 a caption under an empty space. The admin console's top bar draws the same lockup.
 
 Under the card, and in the console's footer, sits a quiet **"Powered by Ark Identity Server"**
-mark. `ark_oauth_server:ShowPoweredBy` (default `true`; the setup wizard asks) set to `false`
+mark. `ark_oauth_server:ShowPoweredBy` (default `true`; the Ark.WayMaker asks) set to `false`
 removes it, leaving only your brand on the pages users see. The console footer still names the
 package version.
 
-## The setup wizard
+## The Ark.WayMaker
 
 **Where it writes.** One directory, `ark-idp-data/` under the content root unless
 `ark_oauth_server:Setup:DataPath` says otherwise:
@@ -700,7 +715,7 @@ package version.
 | File | Contents |
 |---|---|
 | `settings.json` | the `ark_oauth_server` section and `ConnectionStrings:ArkAuthConnection`, mode 0600 |
-| `ark-idp-{tenant}-keys.json` | written at install, whether by the wizard, Ark Pilot or an agent over MCP: the same file as the last screen's **Download JSON** (issuer, signing key pair, machine client id and secret), mode 0600. One from an earlier setup is renamed `ark-idp-{tenant}-keys.{time}.json`, not overwritten. Not written when attaching to an existing database, or with `Setup:SaveKeysFile=false` |
+| `ark-idp-{tenant}-keys.json` | written at install, whether by the Ark.WayMaker, Ark Pilot or an agent over MCP: the same file as the last screen's **Download JSON** (issuer, signing key pair, machine client id and secret), mode 0600. One from an earlier setup is renamed `ark-idp-{tenant}-keys.{time}.json`, not overwritten. Not written when attaching to an existing database, or with `Setup:SaveKeysFile=false` |
 | `branding/` | the uploaded logos, served at `/ark-idp/branding/…` (as files, so activation emails can show them) |
 | `ark_idp.db` | the SQLite database, when SQLite is chosen with the default path |
 | `.gitignore` | `*`: the directory ignores itself, because `dotnet run` puts it inside your project |
@@ -709,9 +724,9 @@ package version.
 onboarding agent in this package, collects the same answers in a chat and files them for you. Sections you
 do not know go to the colleague who does, by a link that reaches only those sections. The view shows every
 value with who supplied it, who has been asked and has not answered, and what is waiting for you to
-confirm; the card on the wizard's first page says the same in short. Install is a button, and only yours.
-The same people may open it as may run the wizard, and the setup code is asked for once for both.
-The wizard and the agent do not fill each other in: whichever installs, its values are used.
+confirm; the card on the Ark.WayMaker's first page says the same in short. Install is a button, and only yours.
+The same people may open it as may run the Ark.WayMaker, and the setup code is asked for once for both.
+The Ark.WayMaker and the agent do not fill each other in: whichever installs, its values are used.
 
 It uses no language model until `ark_onboarding_agent:Llm` names one (guided mode: it asks one question at
 a time). It exists only while the server is unconfigured, and `ark_onboarding_agent:Enabled=false` removes
@@ -745,7 +760,7 @@ and secret, in one file made in the browser. It is the only time the server hand
 network.
 
 **The keys file.** The server also writes that same JSON into the data directory at install, as
-`ark-idp-{tenant}-keys.json`, whichever route completed setup: the wizard, Ark Pilot, or an agent over
+`ark-idp-{tenant}-keys.json`, whichever route completed setup: the Ark.WayMaker, Ark Pilot, or an agent over
 MCP (which is never sent the private key; `setup_complete` answers with the file's path). The private
 key in it can sign tokens as this server, the secret administers it and the password signs in to the
 console, so keep the directory as safe as the database, and back it up with it. A key rotated, a secret
@@ -757,13 +772,13 @@ off, for a host whose data directory is shared storage that should hold no key. 
 either way when attaching to an existing database, which creates neither and changes no password.
 
 **Who may run it.** Whoever finishes setup becomes the administrator, so an unconfigured server on
-a network is a race to the first visitor. The wizard asks for a **setup code**, printed in the log
+a network is a race to the first visitor. The Ark.WayMaker asks for a **setup code**, printed in the log
 at start-up and saved as `setup-code.txt` beside the settings:
 
 ```
 warn: Ark.oAuth.Oidc.Setup[0]
       Ark IdP is not configured yet. Open /ark-idp/setup on this server in a browser to run the setup
-      wizard. Enter the setup code N9VL-VTVB-2T5N.
+      Ark.WayMaker. Enter the setup code N9VL-VTVB-2T5N.
 ```
 
 The one exception is a developer at `dotnet run`: in the **Development** environment, from a loopback
@@ -781,9 +796,9 @@ the link:
 https://id.example.com/ark-idp/setup#key=<AccessKey>
 ```
 
-Opening it, the wizard trades the key for the setup code, shows the code (with **Copy**, for an agent
+Opening it, the Ark.WayMaker trades the key for the setup code, shows the code (with **Copy**, for an agent
 that connects over MCP) and carries on as if it had been typed. The key travels after the `#`, so
-it is never part of a request address and no server or proxy log records it. The wizard also
+it is never part of a request address and no server or proxy log records it. The Ark.WayMaker also
 removes it from the address bar at once.
 
 * With a key, the setup code is **derived from it** rather than random. It is the same on every
@@ -798,13 +813,13 @@ removes it from the address bar at once.
 * Use letters and digits, so the link survives being pasted anywhere: `openssl rand -hex 16`, or
   `[guid]::NewGuid().ToString("N")` in PowerShell.
 
-Every wizard call is a JSON POST with a custom header, which a browser will not send cross-site.
+Every Ark.WayMaker call is a JSON POST with a custom header, which a browser will not send cross-site.
 Once setup is done, `/ark-idp/setup` is gone (404) and the setup code is deleted. It does not come
 back while the process runs: settings that go missing, or a `settings.json` that cannot be read, are
 answered with `503` `configuration_unavailable` and reported in the log. Put the file right and the
 server carries on; to set it up from the beginning, move the file away and restart.
 
-**An existing database.** Point the wizard at a database that already holds Ark tenants and it
+**An existing database.** Point the Ark.WayMaker at a database that already holds Ark tenants and it
 attaches instead of seeding: the tenant id must be one the database has, and no key, client or
 account is created. Enter that database's administrator as the username; it is who the console
 treats as the operator.
@@ -813,15 +828,15 @@ treats as the operator.
 
 | Setting | Default | |
 |---|---|---|
-| `Enabled` | `true` | `false` removes the wizard; an unconfigured server then fails naming the missing setting |
+| `Enabled` | `true` | `false` removes the Ark.WayMaker; an unconfigured server then fails naming the missing setting |
 | `RequireToken` | `false` | ask for the setup code in Development on localhost too; everywhere else it always is |
 | `DataPath` | `ark-idp-data` | in a container, a mounted volume, e.g. `ark_oauth_server__Setup__DataPath=/home/data/ark-idp`. The .NET 8+ images run as a non-root user that cannot write to `/app` |
 | `AccessKey` | — | opens the setup link `/ark-idp/setup#key=…` for someone without log access; at least 16 characters; the setup code is then derived from it. Platform settings or a secret store only |
 | `SaveKeysFile` | `true` | write `ark-idp-{tenant}-keys.json` (signing key pair, machine credential) into `DataPath` at install; `false` leaves the browser download as the only copy |
 
-### Running the wizard on a hosted server
+### Running the Ark.WayMaker on a hosted server
 
-A hosted server runs in Production unless it is told otherwise, so the wizard **always** asks for the
+A hosted server runs in Production unless it is told otherwise, so the Ark.WayMaker **always** asks for the
 setup code.
 
 **Easiest, on every host: the setup link.** Set `ark_oauth_server__Setup__AccessKey` in the same
@@ -849,18 +864,18 @@ the log or read the volume from outside.
 
 **Before the first start, on every host:**
 
-1. **Put `DataPath` on storage that outlives the process.** The wizard's directory *is* the server's
+1. **Put `DataPath` on storage that outlives the process.** The Ark.WayMaker's directory *is* the server's
    configuration. If it is on the container's or instance's own disk, a restart, redeploy or
-   replaced instance loses `settings.json`, the wizard comes back, and every start makes a new code.
+   replaced instance loses `settings.json`, the Ark.WayMaker comes back, and every start makes a new code.
    Where the host has no such storage, see *Without a persistent volume* below.
 2. **Run one instance until setup is finished**, then restart before scaling out. The install and
    Ark Pilot's conversation happen in one process, and other instances may not notice the new
    settings on a network share until they restart. Without an access key each instance also holds its own code, so with two the code
    is refused whenever a request lands on the other one.
 3. **Let the app see the forwarded scheme.** All of these hosts end TLS in front of the app. Set
-   `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`. Without it the app sees `http`, the wizard pre-fills an
+   `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`. Without it the app sees `http`, the Ark.WayMaker pre-fills an
    `http://` public URL, and the console's sign-in sends an `http://` callback that does not match
-   the registered one. In the wizard, enter the `https://` address users will use (the custom domain,
+   the registered one. In the Ark.WayMaker, enter the `https://` address users will use (the custom domain,
    if there is one).
 
 Setting names take `__` where configuration has `:`, on every host: `ark_oauth_server__Setup__DataPath`.
@@ -892,7 +907,7 @@ set `ark_oauth_server__Setup__DataPath` to it, and read the code with
    the default `DataPath`. `az webapp ssh` reaches the container only if the image runs sshd on port
    2222.
 
-3. Keep the slot at **one instance**, and run the wizard at the slot's `https://` address +
+3. Keep the slot at **one instance**, and run the Ark.WayMaker at the slot's `https://` address +
    `/ark-idp/setup`.
 
 **Azure App Service, code deploy (no container), Linux or Windows.** The app runs from `site/wwwroot`
@@ -958,7 +973,7 @@ Scaling to zero has the same effect.
      --set-env-vars ark_oauth_server__Setup__DataPath=/mnt/ark-idp ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
    ```
 
-   If the wizard then says it cannot write to `/mnt/ark-idp`, the share is mounted for root only.
+   If the Ark.WayMaker then says it cannot write to `/mnt/ark-idp`, the share is mounted for root only.
    Add `mountOptions: uid=1654,gid=1654` (the .NET images' `app` user) to the volume.
 
 2. Read the code from the replica's console log:
@@ -974,7 +989,7 @@ Scaling to zero has the same effect.
    `cat /mnt/ark-idp/setup-code.txt`. Or download `setup-code.txt` from the share (Portal → the
    storage account → **File shares**).
 
-3. Run the wizard at the app's ingress address + `/ark-idp/setup`. Scale out again once setup is
+3. Run the Ark.WayMaker at the app's ingress address + `/ark-idp/setup`. Scale out again once setup is
    finished.
 
 **AWS Elastic Beanstalk.** Each deploy replaces `/var/app/current`, the content root, which takes the
@@ -983,7 +998,7 @@ scales, heals or updates the platform.
 
 1. Either mount an EFS file system on the instances (AWS's `storage-efs-mountfilesystem.config`
    sample does it in `.ebextensions`), writable by the user the app runs as (`webapp` on the .NET
-   platform), and point `DataPath` into it. Or run the wizard on the instance's disk and then move
+   platform), and point `DataPath` into it. Or run the Ark.WayMaker on the instance's disk and then move
    its result into environment properties (*Without a persistent volume*, below). Either way, run a
    single instance while you set it up (`eb create --single`, or `eb scale 1`):
 
@@ -1006,9 +1021,9 @@ scales, heals or updates the platform.
    On the Windows Server platforms IIS discards console output, so the code is only in
    `{DataPath}/setup-code.txt` on the instance (RDP).
 
-3. Run the wizard at the environment's `https://` address + `/ark-idp/setup`.
+3. Run the Ark.WayMaker at the environment's `https://` address + `/ark-idp/setup`.
 
-**Without a persistent volume.** The wizard's result can survive without one, because everything it
+**Without a persistent volume.** The Ark.WayMaker's result can survive without one, because everything it
 collected apart from `settings.json` is in the database: the administrator, the signing key and the
 machine secret. With a server database (PostgreSQL or MySQL, not SQLite on the instance), after
 **Install**:
@@ -1028,7 +1043,7 @@ machine secret. With a server database (PostgreSQL or MySQL, not SQLite on the i
    connection string and `ark_oauth_server__EmailConfig__pw` in its secret store (Container Apps
    `secretref:`, App Service Key Vault references).
 
-3. From then on the server starts configured on any instance and never shows the wizard. `DataPath`
+3. From then on the server starts configured on any instance and never shows the Ark.WayMaker. `DataPath`
    no longer matters, except for uploaded logos: they are files in `{DataPath}/branding/`. Host them
    anywhere on `https` and set `ark_oauth_server__EmailConfig__host_logo` / `client_logo` to their URLs.
    Copy `{DataPath}/ark-idp-{tenant}-keys.json` into a secret store as well before the instance goes:
@@ -1036,7 +1051,7 @@ machine secret. With a server database (PostgreSQL or MySQL, not SQLite on the i
 
 SQLite under `/home` (App Service) or on an Azure Files share (Container Apps) sits on a network
 share, where its file locking is not reliable: fine for a trial, but use PostgreSQL or MySQL for a
-server people depend on. A deployment driven by a pipeline can skip the wizard, the setup code and
+server people depend on. A deployment driven by a pipeline can skip the Ark.WayMaker, the setup code and
 `DataPath` altogether: set `ark_oauth_server__TenantId`, `ark_oauth_server__BaseUrl`,
 `ConnectionStrings__ArkAuthConnection` and `ark_oauth_server__AdminUser__Password` as app settings
 (Key Vault references for the secrets). The forwarded-headers setting still applies.
@@ -1140,7 +1155,7 @@ off the request path, and is kept for ever unless `AuditRetentionDays` says othe
 ## Before production
 
 1. Set `AdminUser:Password` before the first run, out of band, and change it after first sign-in.
-   With the wizard: run it from the server itself, or with the setup code, before the server is
+   With the Ark.WayMaker: run it from the server itself, or with the setup code, before the server is
    reachable by anyone else, and back up `ark-idp-data/`.
 2. Set a strong `DefaultPw`.
 3. Keep `RequireHttpsMetadata` at `true` on clients.

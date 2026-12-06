@@ -51,7 +51,7 @@ provider, using the published NuGet package Ark.oAuth.Oidc (latest: 2.1.4).
 
 INPUTS
 - Project name:            <<PROJECT_NAME>>            (e.g. MyCompany.Idp)
-- Setup mode:              <<wizard | configured>>     (wizard = nothing configured, browser setup on first run;
+- Setup mode:              <<Ark.WayMaker | configured>>     (Ark.WayMaker = nothing configured, browser setup on first run;
                                                         configured = everything in appsettings/user-secrets)
 - Keep MVC home page at /: <<yes | no>>                (no = "/" redirects to the IdP admin console)
 Only needed for "configured" mode:
@@ -84,7 +84,7 @@ STEPS
      dotnet add package Ark.oAuth.Oidc --version 2.1.4
 
 2. Program.cs: replace the template's pipeline with exactly this shape. UseArkIdp() already calls
-   UseStaticFiles, UseRouting, UseArkOidcCors, UseArkAuthData (setup wizard + database bootstrap),
+   UseStaticFiles, UseRouting, UseArkOidcCors, UseArkAuthData (Ark.WayMaker + database bootstrap),
    UseAuthentication, UseAuthorization and MapControllers, in that order. REMOVE the template's own
    app.UseRouting() and app.UseAuthorization() so they do not run twice. AddArkIdp() calls
    AddControllersWithViews() itself, so a second call from the template is harmless and can stay.
@@ -108,7 +108,7 @@ STEPS
      }
      app.UseHttpsRedirection();
 
-     app.UseArkIdp();   // static files, routing, CORS, wizard/bootstrap, authn, authz, IdP endpoints
+     app.UseArkIdp();   // static files, routing, CORS, Ark.WayMaker/bootstrap, authn, authz, IdP endpoints
 
      // If the template has MapStaticAssets()/.WithStaticAssets(), keep them.
      app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}");
@@ -118,7 +118,7 @@ STEPS
    HSTS) goes above app.UseArkIdp(). Behind a reverse proxy, add UseForwardedHeaders first so the
    issuer is built from the public scheme and host.
 
-3. .csproj: keep what the wizard writes out of build output and publish (it is machine-specific
+3. .csproj: keep what the Ark.WayMaker writes out of build output and publish (it is machine-specific
    configuration, not source):
 
      <ItemGroup>
@@ -128,15 +128,15 @@ STEPS
 
 4. Configuration, by mode:
 
-   A) wizard mode: add NO ark_oauth_server section. On first `dotnet run`, every browser request goes
-      to /ark-idp/setup (other requests get 503 setup_required). The wizard collects organisation and
+   A) Ark.WayMaker mode: add NO ark_oauth_server section. On first `dotnet run`, every browser request goes
+      to /ark-idp/setup (other requests get 503 setup_required). The Ark.WayMaker collects organisation and
       logos, public URL, tenant, database (with a connection test), RSA signing key, administrator,
       SMTP, protocol options, CORS origins and the machine-client secret. It then writes
       ark-idp-data/settings.json (mode 0600, git-ignores itself), seeds the database and reloads
       configuration. The same process becomes the IdP with no restart. In Development, from
       localhost, no code is needed; otherwise it asks for the setup code printed in the startup log.
       For containers: set ark_oauth_server__Setup__DataPath to a mounted volume BEFORE the first
-      start, or a restart loses settings.json and the wizard comes back (App Service: under /home,
+      start, or a restart loses settings.json and the Ark.WayMaker comes back (App Service: under /home,
       with WEBSITES_ENABLE_APP_SERVICE_STORAGE=true and ASPNETCORE_FORWARDEDHEADERS_ENABLED=true).
       In a container every request needs the setup code: docker logs / az webapp log tail, or
       {DataPath}/setup-code.txt. Recipe 14 in Ark.oAuth.Oidc/AI-RECIPES.md has the commands.
@@ -194,7 +194,7 @@ VERIFY (run these and report the actual output; do not claim success without the
 - dotnet run, then:
     curl -sk <<IDP_BASE_URL>>/<<TENANT_ID>>/.well-known/openid-configuration   -> JSON whose "issuer" is <<IDP_BASE_URL>>/<<TENANT_ID>>
     curl -sk -o /dev/null -w "%{http_code}" <<IDP_BASE_URL>>/<<TENANT_ID>>/.well-known/jwks.json  -> 200
-- Wizard mode: /ark-idp/setup loads before install and returns 404 after install.
+- Ark.WayMaker mode: /ark-idp/setup loads before install and returns 404 after install.
 - Browse to /admin, sign in as the administrator, and confirm the console opens. "Sign out" must
   return you to a signed-out state (it ends both the console cookie and the IdP session).
 - / shows the MVC home page (MapRootToConsole=false) or redirects to /admin (true).
@@ -314,7 +314,7 @@ STEP 2 — CLEANUP, BAND BY BAND (apply each band whose range includes the curre
       * delete the host's own SignOutAll action if it existed only for the console;
       * delete EnsureSqliteDirectory-style helpers only if the DB path is inside ark-idp-data
         (otherwise keep creating the directory).
-  - A host that already has TenantId + ConnectionStrings:ArkAuthConnection never sees the wizard.
+  - A host that already has TenantId + ConnectionStrings:ArkAuthConnection never sees the Ark.WayMaker.
     To make sure it never appears in production, set ark_oauth_server:Setup:Enabled=false.
   - New transitive dependency: Microsoft.AspNetCore.Authentication.OpenIdConnect 9.0.x. This is
     expected; IdentityModel stays on 8.8.0.
@@ -399,7 +399,7 @@ STEP 3 — COMPARE WITH THE 2.1.4 REFERENCE (BEFORE/AFTER)
     "Admin": { "SignOutUrl": "/ark-idp/signout" },
     "Oidc": { "IntrospectionClients": [], "CorsOrigins": [] },
     "Management": { "OperatorDeviceClients": [], "AllowMigrationEndpoint": false },
-    "Setup": { "Enabled": false }            // production: never fall back to the wizard
+    "Setup": { "Enabled": false }            // production: never fall back to the Ark.WayMaker
   }
   // no "ark_oauth_client" section in shape A
   // secrets, from user-secrets / env / key vault:
@@ -412,7 +412,7 @@ STEP 3 — COMPARE WITH THE 2.1.4 REFERENCE (BEFORE/AFTER)
   using Ark.oAuth;
   using Ark.oAuth.Oidc;
   var builder = WebApplication.CreateBuilder(args);
-  builder.AddArkIdp(o => o.ConsoleSignIn = false);           // wizard + settings source, no built-in console auth
+  builder.AddArkIdp(o => o.ConsoleSignIn = false);           // Ark.WayMaker + settings source, no built-in console auth
   builder.Services.AddArkOidcClient(builder.Configuration);  // host's own sign-in (Authority + ClientId only)
   builder.Services.AddControllersWithViews();
   var app = builder.Build();

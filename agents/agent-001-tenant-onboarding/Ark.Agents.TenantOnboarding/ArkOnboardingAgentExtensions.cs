@@ -16,7 +16,7 @@ namespace Ark.Agents.TenantOnboarding
         /// Adds the onboarding agent to an ASP.NET Core application.
         ///
         /// An application that is the identity server has it already: <c>AddArkOidcServer</c> (and so
-        /// <c>AddArkIdp</c>) registers it, and the setup wizard links to its page. Calling this there
+        /// <c>AddArkIdp</c>) registers it, and the Ark.WayMaker links to its page. Calling this there
         /// as well only adds to its settings. The call is for an application that is <em>not</em> the
         /// server it sets up (<c>McpUrl</c> and <c>SetupCode</c>):
         ///
@@ -40,7 +40,7 @@ namespace Ark.Agents.TenantOnboarding
 
         /// <summary>
         /// The identity server's own registration: the same agent, whose page the server places itself
-        /// with <see cref="UseBuiltIn"/>, beside its setup wizard and behind whatever the host put first.
+        /// with <see cref="UseBuiltIn"/>, beside its Ark.WayMaker and behind whatever the host put first.
         /// </summary>
         internal static IServiceCollection AddBuiltIn(IServiceCollection services)
         {
@@ -81,7 +81,7 @@ namespace Ark.Agents.TenantOnboarding
         {
             public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
             {
-                // The identity server places the page itself, where its own wizard is.
+                // The identity server places the page itself, where its own Ark.WayMaker is.
                 if (app.ApplicationServices.GetService<AgentBuiltInMarker>() == null) app.UseBuiltIn();
                 next(app);
             };

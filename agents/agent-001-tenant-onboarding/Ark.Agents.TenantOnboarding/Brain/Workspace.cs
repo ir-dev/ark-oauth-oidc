@@ -12,7 +12,7 @@ namespace Ark.Agents.TenantOnboarding.Brain
         Collecting,
         /// <summary>Installed by this agent. The hand-over is waiting for the lead.</summary>
         Installed,
-        /// <summary>The server is set up already, by the wizard or before this start: nothing to do.</summary>
+        /// <summary>The server is set up already, by the Ark.WayMaker or before this start: nothing to do.</summary>
         NotNeeded
     }
 

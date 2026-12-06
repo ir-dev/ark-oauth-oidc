@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 namespace Ark.Agents.TenantOnboarding.Hosting
 {
     /// <summary>
-    /// Where the conversation stands, for the page that links to it: the setup wizard's. Counts, and
+    /// Where the conversation stands, for the page that links to it: the Ark.WayMaker's. Counts, and
     /// who is being waited for. No value anybody gave, no message, no secret.
     /// </summary>
     internal sealed record AgentStatus

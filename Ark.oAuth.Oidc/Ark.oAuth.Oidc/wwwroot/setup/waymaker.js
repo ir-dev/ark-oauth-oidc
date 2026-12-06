@@ -1,4 +1,4 @@
-// Ark IdP setup wizard. Served by ArkSetupMiddleware under a script-src 'self' policy, so there is
+// Ark.WayMaker: the Ark IdP's first-run setup. Served by ArkSetupMiddleware under a script-src 'self' policy, so there is
 // no inline script or handler anywhere: every behaviour is wired here.
 (() => {
     'use strict';
@@ -6,7 +6,7 @@
     const base = document.body.dataset.base;
     const $ = (sel, root = document) => root.querySelector(sel);
     const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-    const form = $('#wizard');
+    const form = $('#waymaker');
     const field = name => form.elements[name];
     const val = name => {
         const el = field(name);
@@ -465,7 +465,7 @@
         try {
             const u = new URL(val('base_url'));
             if (u.origin !== location.origin)
-                warn = `You are using this wizard at ${location.origin}, but the public URL is ${u.origin}. After install, the admin console signs you in through the public URL, so it must reach this server.`;
+                warn = `You are using this Ark.WayMaker at ${location.origin}, but the public URL is ${u.origin}. After install, the admin console signs you in through the public URL, so it must reach this server.`;
         } catch { /* invalid, flagged on Continue */ }
         const w = $('#baseUrlWarn');
         w.hidden = !warn;
@@ -737,6 +737,7 @@
                 enable_device_flow: !!val('enable_device_flow'),
                 enable_pushed_authorization_requests: !!val('enable_par'),
                 require_pushed_authorization_requests: !!val('require_par'),
+                default_response_mode: val('default_response_mode') || 'query',
                 enable_dynamic_registration: !!val('enable_dynamic_registration'),
                 always_require_consent: !!val('always_consent'),
                 enable_back_channel_logout: !!val('enable_backchannel_logout'),
@@ -789,6 +790,7 @@
             ]],
             ['security', 'Protocol & security', [
                 ['Device flow / PAR', `${yes(p.protocol.enable_device_flow)} / ${yes(p.protocol.enable_pushed_authorization_requests)}${p.protocol.require_pushed_authorization_requests ? ' (required)' : ''}`],
+                ['Sign-in answer', p.protocol.default_response_mode === 'form_post' ? 'Form post, for applications that have a secret' : 'Query string (the standard default)'],
                 ['Dynamic registration', yes(p.protocol.enable_dynamic_registration)],
                 ['Back-channel logout', yes(p.protocol.enable_back_channel_logout)],
                 ['CORS origins', esc(p.protocol.cors_origins.join(', ') || 'none')],
@@ -821,7 +823,7 @@
         admin_username: ['admin', 'admin_username'], admin_password: ['admin', 'admin_password'],
         password_mode: ['users', 'password_mode'], default_password: ['users', 'default_password'],
         smtp: ['users', 'smtp'], port: ['users', 'smtp_port'], from: ['users', 'smtp_from'],
-        cors_origins: ['security', 'cors_origins'], machine_client_secret: ['security', 'machine_secret'],
+        cors_origins: ['security', 'cors_origins'], default_response_mode: ['security', 'default_response_mode'], machine_client_secret: ['security', 'machine_secret'],
         host_logo: ['organization', null], app_logo: ['organization', null],
         watch_endpoint: ['audit', 'watch_endpoint'], watch_api_key: ['audit', 'watch_api_key'],
         watch_application: ['audit', 'watch_application'], watch_environment: ['audit', 'watch_environment']
@@ -902,7 +904,7 @@
     // returns the private key or the machine secret again.
     function keyFile(r) {
         return {
-            _about: 'Downloaded from the Ark IdP setup wizard. The private key can sign tokens as this server and the ' +
+            _about: 'Downloaded from Ark.WayMaker, the first-run setup of this Ark IdP. The private key can sign tokens as this server and the ' +
                 'administrator\'s password signs in to the console: keep this file as safe as the database, or delete it once copied. ' +
                 'A password changed since setup is not reflected here.',
             installed_at: new Date().toISOString(),
@@ -1090,6 +1092,7 @@
         setVal('password_mode', 'admin_managed');
         setVal('key_size', '2048');
         setVal('db_ssl', 'prefer');
+        setVal('default_response_mode', 'query');
         ['enable_device_flow', 'enable_par', 'enable_dynamic_registration', 'enable_backchannel_logout', 'show_powered_by'].forEach(n => setVal(n, true));
     }
 

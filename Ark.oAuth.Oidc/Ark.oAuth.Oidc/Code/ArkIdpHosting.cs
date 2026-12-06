@@ -137,7 +137,7 @@ namespace Ark.oAuth.Oidc
             var configured = (sp.GetRequiredService<IConfiguration>()["ark_oauth_server:Admin:LandingUrl"] ?? "").Trim();
             if (Uri.TryCreate(configured, UriKind.Absolute, out var url) && url.Scheme is "http" or "https") return configured;
             var pathBase = ctx.Request.PathBase;
-            // The root, or one of sign-in's own routes, would loop — refused by the wizard, but
+            // The root, or one of sign-in's own routes, would loop — refused by the Ark.WayMaker, but
             // settings.json can be edited by hand.
             if (IsLocalUrl(configured) && !IsRoot(configured) && !IsReservedPath(configured)) return $"{pathBase}{configured}";
             return sp.GetService<ArkIdpOptions>()?.MapRootToConsole ?? true ? $"{pathBase}/admin" : $"{pathBase}/";
@@ -177,12 +177,12 @@ namespace Ark.oAuth.Oidc
     /// </code>
     ///
     /// Nothing has to be configured first. Started with no tenant and no database, the server
-    /// opens the setup wizard (see <see cref="ArkSetupMiddleware"/>); once that is done the same
+    /// opens the Ark.WayMaker (see <see cref="ArkSetupMiddleware"/>); once that is done the same
     /// process is the IdP, and <c>/</c> leads to its sign-in page. A server configured through
-    /// appsettings, user secrets or the environment skips the wizard entirely.
+    /// appsettings, user secrets or the environment skips the Ark.WayMaker entirely.
     ///
     /// The lower-level calls — <c>AddArkOidcServer</c>, <c>UseArkAuthData</c> and a host-chosen
-    /// client — still work, and get the wizard too, from <c>UseArkAuthData</c>.
+    /// client — still work, and get the Ark.WayMaker too, from <c>UseArkAuthData</c>.
     /// </summary>
     public static class ArkIdpHosting
     {
@@ -214,7 +214,7 @@ namespace Ark.oAuth.Oidc
             // Routing before CORS, authentication and authorization: each reads the endpoint.
             app.UseRouting();
             app.UseArkOidcCors();
-            app.UseArkAuthData();   // the setup wizard, then the one-time database bootstrap
+            app.UseArkAuthData();   // the Ark.WayMaker, then the one-time database bootstrap
             app.UseAuthentication();
             app.UseAuthorization();
             app.MapControllers();   // every IdP route is attribute-routed
@@ -315,7 +315,7 @@ namespace Ark.oAuth.Oidc
                     };
                 });
 
-            // Who the console is depends on configuration the setup wizard may only write later,
+            // Who the console is depends on configuration the Ark.WayMaker may only write later,
             // so it is read when the options are built, and the options are rebuilt whenever
             // configuration reloads.
             services.AddOptions<CookieAuthenticationOptions>(ArkIdpConsole.CookieScheme)
@@ -474,7 +474,7 @@ namespace Ark.oAuth.Oidc
     /// request, and every other policy as the framework would.
     ///
     /// The framework builds named policies once, so origins added after start-up — by the setup
-    /// wizard, or by editing settings — would wait for a restart.
+    /// Ark.WayMaker, or by editing settings — would wait for a restart.
     /// </summary>
     internal sealed class ArkCorsPolicyProvider : ICorsPolicyProvider
     {

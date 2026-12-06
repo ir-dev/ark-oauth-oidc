@@ -1,9 +1,9 @@
 /* ---------------------------------------------------------------------------
    Ark IdP appearance picker, and the "Powered by" mark.
 
-   Shared by the sign-in pages, the admin console and the setup wizard, beside
+   Shared by the sign-in pages, the admin console and the Ark.WayMaker, beside
    ark-theme.js. A stylesheet rather than styles injected by the script: the
-   wizard runs under style-src 'self', which refuses an injected <style>.
+   Ark.WayMaker runs under style-src 'self', which refuses an injected <style>.
 
    Only --ark-* tokens are used, so the picker is drawn in the theme it is
    currently showing.
@@ -34,7 +34,7 @@ a.ark-powered:hover strong { color: var(--ark-accent); }
 .ark-ap { display: inline-block; }
 
 /* The pages this sits in style bare elements — the console paints every <button> as a filled
-   accent button (and again on :hover), the wizard makes every <input> a full-width text box.
+   accent button (and again on :hover), the Ark.WayMaker makes every <input> a full-width text box.
    Each control below states what it needs, and this resets what it does not. */
 .ark-ap button {
     margin: 0;

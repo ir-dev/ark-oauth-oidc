@@ -2,8 +2,8 @@ using Ark.oAuth.Oidc;
 using Ark.oAuth.Oidc.Webhooks;
 
 // The whole identity provider. Nothing has to be configured first: started with no tenant and no
-// database, it serves a setup wizard at /ark-idp/setup, and once that is finished this same
-// process is the IdP — / leads to sign-in, then to the landing page the wizard asked for (the
+// database, it serves an Ark.WayMaker at /ark-idp/setup, and once that is finished this same
+// process is the IdP — / leads to sign-in, then to the landing page the Ark.WayMaker asked for (the
 // admin console unless another page was chosen). No restart.
 var builder = WebApplication.CreateBuilder(args);
 builder.AddArkIdp();

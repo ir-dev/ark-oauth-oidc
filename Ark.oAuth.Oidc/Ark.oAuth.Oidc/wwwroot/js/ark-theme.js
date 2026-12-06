@@ -3,7 +3,7 @@
 
    One script for every page the package draws — the sign-in pages
    (Views/Oidc/_ArkLayout.cshtml), the admin console (Views/Admin/*) and the
-   setup wizard (wwwroot/setup/wizard.html). All three style themselves from the
+   Ark.WayMaker (wwwroot/setup/waymaker.html). All three style themselves from the
    same --ark-* tokens, so a theme is nothing more than a set of values for
    those tokens, and text size is one multiplier (--ark-text-scale) that every
    font-size in those stylesheets is written against.
@@ -14,7 +14,7 @@
 
    Constraints it is written to:
 
-     * The wizard is served with script-src 'self' and style-src 'self'. Token
+     * The Ark.WayMaker is served with script-src 'self' and style-src 'self'. Token
        values are set through CSSOM (style.setProperty), which CSP permits, and
        never through a style attribute or an injected <style> element, which it
        does not. The picker's own styling is in ark-theme.css.

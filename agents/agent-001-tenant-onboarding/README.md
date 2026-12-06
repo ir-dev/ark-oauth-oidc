@@ -1,6 +1,6 @@
 # Agent 001 · Ark Pilot: tenant onboarding by conversation
 
-An agent that sets an Ark identity server up, in place of a person stepping through the setup wizard.
+An agent that sets an Ark identity server up, in place of a person stepping through the Ark.WayMaker.
 
 It is part of the identity server: `Ark.oAuth.Oidc` references it, registers it, and carries its assembly in
 the package. It runs as a background service while the server is unconfigured. It takes the server's setup code
@@ -19,14 +19,14 @@ app.UseArkIdp();
 app.Run();
 ```
 
-Open the application in a browser: the setup wizard's first page links to the agent view, `/ark-agent`, and
+Open the application in a browser: the Ark.WayMaker's first page links to the agent view, `/ark-agent`, and
 says in short where the conversation stands: how much is in, what is waiting for you, which colleagues have
 not answered. Either route finishes the setup. They do not fill each other in: the values of the one that
 installs are used.
 
 On a server that is set up, which is nearly every start of nearly every one, nothing of the agent is built: no
 HTTP client, no route, no thread that stays (`AgentGate`). `ark_onboarding_agent:Enabled=false` removes it
-altogether, and so does switching off the wizard or the MCP setup tools it works with. Run one instance
+altogether, and so does switching off the Ark.WayMaker or the MCP setup tools it works with. Run one instance
 until setup is finished: the conversation lives in that process.
 
 **In an application that is not the server it sets up**, add it yourself:
@@ -36,12 +36,12 @@ the first thing in that application's pipeline.
 | Folder | What it is |
 |---|---|
 | `Ark.Agents.TenantOnboarding` | The agent: a class library with no package dependency. It does not reference `Ark.oAuth.Oidc`; it talks to the server over MCP |
-| `Ark.Agents.TenantOnboarding.Sample` | A zero-configuration identity server that opens on the agent instead of the wizard. `dotnet run`, then https://localhost:7310 |
+| `Ark.Agents.TenantOnboarding.Sample` | A zero-configuration identity server that opens on the agent instead of the Ark.WayMaker. `dotnet run`, then https://localhost:7310 |
 | `Ark.Agents.TenantOnboarding.Checks` | Checks that need no server and no model: `dotnet run` |
 
 ## What a setup looks like
 
-The wizard asks for some forty values over eleven steps. The agent needs four (the organization's name,
+The Ark.WayMaker asks for some forty values over eleven steps. The agent needs four (the organization's name,
 the public address, a tenant id, the first administrator), plus the default password for new accounts
 unless new people get an activation email: the console creates every account on it and cannot add
 anybody without it, so the server lists it as missing and the agent asks for it behind the lock button.
@@ -61,7 +61,9 @@ Everything else is a default it will question only when what it hears makes the 
    recorded under their name and team, and the lead's page updates as they type.
 4. **Advice comes as a card, never as a change.** "We are regulated by the FCA, what would you change?"
    produces a list of proposals with reasons (key size, session length, lockout, consent, audit trail),
-   each accepted or dismissed with a click.
+   each accepted or dismissed with a click. "Our applications sit behind a web application firewall"
+   produces one too, with or without a model: the server's sign-in answer as a form post
+   (`protocol.default_response_mode`), because such a firewall refuses the query-string answer with a 403.
 5. **A plan, then a button.** The plan shows what will be installed, what is assumed, what was tested and
    who supplied what. Install is one button, only the lead has it, and it is refused if anything changed
    after the plan was read.
@@ -91,7 +93,7 @@ sentence cannot change them:
 | The administrator's password is never collected | They set it themselves through the one-time link |
 | Only the lead installs, and only what was reviewed | `setup_complete` is never the model's call; the server refuses a `review_id` that no longer matches |
 
-**Who may talk to it** is the wizard's own rule: on a Development server a browser on the machine itself
+**Who may talk to it** is the Ark.WayMaker's own rule: on a Development server a browser on the machine itself
 is the setup lead; everywhere else the lead enters the setup code once. Whoever finishes setup becomes
 the administrator, so this is not relaxed. Over plain http the page moves to the server's https address
 when it has one, and says so when it has not.
@@ -203,7 +205,7 @@ All optional, under `ark_onboarding_agent`.
 | `Enabled` | `true` | |
 | `PathPrefix` | `/ark-agent` | Where the page and its API live |
 | `AgentName` | `Ark Pilot` | |
-| `GreetAtRoot` | `false` | While the server is not set up, a browser that opens `/` meets the agent instead of the wizard |
+| `GreetAtRoot` | `false` | While the server is not set up, a browser that opens `/` meets the agent instead of the Ark.WayMaker |
 | `McpUrl` | this application, `/ark-idp/mcp` | Set it to run the agent in a different application from the identity server |
 | `SetupCode` | captured | Needed with `McpUrl`; otherwise taken from the start-up log, or `setup-code.txt` in the data directory |
 | `InviteLifetimeHours` | `72` | How long a colleague's link works |
@@ -220,8 +222,8 @@ one-time secrets of the hand-over are kept in memory until the lead confirms the
 
 ```
 Hosting/AgentRuntime.cs     the background service; the logger provider that captures the setup code; access
-Hosting/AgentMiddleware.cs  the page and its API, in front of the setup gate (an unconfigured server answers everything else with its wizard)
-Hosting/AgentStatus.cs      where the conversation stands, for the wizard's first page: counts and names, never a value
+Hosting/AgentMiddleware.cs  the page and its API, in front of the setup gate (an unconfigured server answers everything else with its Ark.WayMaker)
+Hosting/AgentStatus.cs      where the conversation stands, for the Ark.WayMaker's first page: counts and names, never a value
 Mcp/McpClient.cs            JSON-RPC over HTTP to /ark-idp/mcp, bearer = the setup code
 Brain/AgentBrain.cs         the harness: a turn, the rules above, guided mode, links, review, install
 Brain/Prompt.cs             instructions, each turn's situation, and reading the answer (cut-off answers included)
@@ -236,7 +238,7 @@ wwwroot/                    the page: no framework, no inline script or style (s
 The background service is at work before anyone opens the page: it waits for the server to listen,
 takes the code, connects, looks at the host (container, App Service, Kubernetes; databases the
 application already uses, if `LookForDatabases` says so), and then keeps the board true to the server every 15 seconds, so values
-that arrive through the wizard or another agent show up too.
+that arrive through the Ark.WayMaker or another agent show up too.
 
 ## Checking it
 

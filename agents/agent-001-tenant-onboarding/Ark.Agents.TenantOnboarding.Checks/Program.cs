@@ -275,7 +275,7 @@ void Check(string what, bool ok, string? detail = null)
             Section("server", "Server address and tenant", Field("base_url", "string", "Public https address browsers reach this server at.", required: true), Field("tenant_id", "string", "The operator tenant.", required: true)),
             Section("database", "Database", Field("provider", "string", "sqlite, postgres or mysql.", def: "sqlite", values: new[] { "sqlite", "postgres", "mysql" }), Field("host", "string", "Database server."), Field("password", "string", "Its password.", secret: true)),
             Section("administrator", "First administrator", Field("username", "string", "Login name, no spaces.", required: true), Field("name", "string", "Full name.")),
-            Section("protocol", "Protocol and security", Field("session_lifetime_minutes", "integer", "How long a browser session lasts.", def: "480"), Field("cors_origins", "array", "Browser origins that may call the token endpoint."), Field("enable_device_flow", "boolean", "Device sign-in.", def: "true")))
+            Section("protocol", "Protocol and security", Field("session_lifetime_minutes", "integer", "How long a browser session lasts.", def: "480"), Field("cors_origins", "array", "Browser origins that may call the token endpoint."), Field("enable_device_flow", "boolean", "Device sign-in.", def: "true"), Field("default_response_mode", "string", "The sign-in answer.", def: "query", values: new[] { "query", "form_post" })))
     });
     var lead = new Participant { Id = "p", Name = "Dana", Role = "lead" };
     var colleague = new Participant { Id = "c", Name = "Priya", Role = "contributor", Sections = new List<string> { "database" } };
@@ -332,6 +332,10 @@ void Check(string what, bool ok, string? detail = null)
     string Posture(string m) => string.Join(",", Advisor.Posture(ws, lead, m).Proposals.Select(x => x.Field));
     Check("advice without a model: a regulated organization", Posture("We are a payments company regulated by the FCA") == "provider,session_lifetime_minutes", Posture("We are a payments company regulated by the FCA"));
     Check("advice without a model: production, and not when they say it is not", Posture(Advisor.Production) == "provider" && Posture("this is not production") == "" && Posture("we are not regulated") == "");
+    Check("advice without a model: applications behind a firewall get the form post, and not when there is none",
+        Posture("Our apps sit behind a ModSecurity web application firewall") == "default_response_mode" && Posture("there is a WAF in front") == "default_response_mode"
+        && Posture("we have no firewall in front of the apps") == "" && Posture("the fire exit is on the wall") == "",
+        Posture("Our apps sit behind a ModSecurity web application firewall") + "|" + Posture("we have no firewall in front of the apps"));
     Check("advice without a model: only for the lead", Advisor.Posture(ws, colleague, "production bank").Proposals.Count == 0);
 }
 

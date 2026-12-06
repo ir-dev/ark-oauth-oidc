@@ -34,15 +34,15 @@ failures in [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md); upgrades in [`MIGRATION.
 When using Ark.oAuth.Oidc:
 1. The host wiring is ONE of two shapes:
    a) Zero-config (new IdPs): builder.AddArkIdp(); ... app.UseArkIdp();  Nothing else. Started with no
-      TenantId / connection string, every request goes to the setup wizard at /ark-idp/setup, which
+      TenantId / connection string, every request goes to the Ark.WayMaker at /ark-idp/setup, which
       writes ark-idp-data/settings.json, seeds the DB and makes the same process the IdP (no restart).
       The console's sign-in (cookie + OIDC to itself) is built in. Do NOT also add AddArkOidcClient.
    b) Configured: AddArkOidcServer(env) + AddArkOidcClient(configuration) (the admin console is itself
       a client); then in the pipeline, in ORDER:
         UseRouting(); UseArkOidcCors(); UseArkAuthData(); UseArkOidcClient();
         UseAuthentication(); UseAuthorization();  then MapControllerRoute.
-   A host with TenantId + ConnectionStrings:ArkAuthConnection set never sees the wizard (either shape).
-2. Configure via "ark_oauth_server" (or let the wizard write it). Only TenantId + BaseUrl (+ a
+   A host with TenantId + ConnectionStrings:ArkAuthConnection set never sees the Ark.WayMaker (either shape).
+2. Configure via "ark_oauth_server" (or let the Ark.WayMaker write it). Only TenantId + BaseUrl (+ a
    connection string) are structurally required; AdminUser:Password (or DefaultPw) is required to seed. Everything under Oidc has defaults.
 3. Do NOT hard-code endpoint URLs into clients. Clients read {BaseUrl}/{TenantId}/.well-known/
    openid-configuration. The issuer is {BaseUrl}/{TenantId}.
@@ -61,18 +61,18 @@ When using Ark.oAuth.Oidc:
    are deliberately unsupported. Do not try to re-enable them.
 10. Point the admin console's Sign out at your OWN route (ark_oauth_server:Admin:SignOutUrl) that
     drops the host cookie AND the OIDC scheme.
-11. Wizard in a container or behind any proxy (Docker, Azure App Service, Kubernetes, nginx):
+11. Ark.WayMaker in a container or behind any proxy (Docker, Azure App Service, Kubernetes, nginx):
     - The setup code is ALWAYS required there (only a Development server at unproxied loopback goes without). It is in the
       container log (docker logs / az webapp log tail / Portal Log stream), written once per start,
       and in {DataPath}/setup-code.txt until setup is finished.
     - BEFORE the first start, set ark_oauth_server__Setup__DataPath to persistent storage. The
       default (ark-idp-data under the content root) is the container's own filesystem: the next
-      restart loses settings.json and the wizard comes back. App Service: DataPath under /home, plus
+      restart loses settings.json and the Ark.WayMaker comes back. App Service: DataPath under /home, plus
       WEBSITES_ENABLE_APP_SERVICE_STORAGE=true.
     - App Service ends TLS in front of the container: set ASPNETCORE_FORWARDEDHEADERS_ENABLED=true,
       or the public URL pre-fills as http:// and the console callback fails redirect_uri matching.
     - One instance until setup is finished; each instance holds its own code.
-    - A pipeline-deployed slot should skip the wizard: TenantId, BaseUrl, connection string and
+    - A pipeline-deployed slot should skip the Ark.WayMaker: TenantId, BaseUrl, connection string and
       AdminUser:Password as app settings. Recipe 14 in AI-RECIPES.md has the commands.
 12. When something fails (a sign-in, a callback, a token call, a deployment), diagnose before changing
     anything: give what was seen, word for word, to the support lexicon. On a running server: the
@@ -85,6 +85,9 @@ When using Ark.oAuth.Oidc:
     form_post is the fix for an application behind a firewall that answers
     /signin-oidc?...&iss=https://... with its own 403; fragment for a browser-only application.
     A request that names another mode is refused, never silently changed. Never remove or rename iss.
+    For every application at once: Oidc:DefaultResponseMode=form_post (the Ark.WayMaker's "Sign-in
+    answer"; setup tools: protocol.default_response_mode). It applies after the request and the
+    client's own setting, refuses nothing, and reaches only clients with a secret or a key.
 ```
 
 ## 3. Capability map
@@ -93,9 +96,9 @@ When using Ark.oAuth.Oidc:
 Host bootstrap
  ├── Purpose        Turn an ASP.NET Core app into the IdP; create/seed/upgrade the database
  ├── Namespace      Ark.oAuth.Oidc
- ├── Entry points   builder.AddArkIdp() + app.UseArkIdp()  (zero-config: wizard + console sign-in + pipeline)
+ ├── Entry points   builder.AddArkIdp() + app.UseArkIdp()  (zero-config: Ark.WayMaker + console sign-in + pipeline)
  │                  services.AddArkOidcServer(IWebHostEnvironment)
- │                  app.UseArkAuthData()  (setup wizard if unconfigured, then one-time DB bootstrap, latched)
+ │                  app.UseArkAuthData()  (Ark.WayMaker if unconfigured, then one-time DB bootstrap, latched)
  │                  app.UseArkOidcCors()  (only if SPA clients call token/userinfo)
  ├── Config         ark_oauth_server: TenantId, BaseUrl, BasePath, Provider, DefaultPw,
  │                  UserPasswordMode, AdminUser{Username,Password,Name}, Admin{SignOutUrl,LandingUrl},
@@ -159,9 +162,9 @@ Migration API
 ## 4. API / configuration decision guide
 
 ```text
-Standing up a new IdP?                     -> builder.AddArkIdp(); app.UseArkIdp(); run it; finish the wizard at /ark-idp/setup
-Wizard on a hosted server?                 -> persistent Setup:DataPath FIRST; setup code from the log or setup-code.txt (AI-RECIPES Recipe 14: Docker, App Service, Container Apps, Elastic Beanstalk)
-Wizard run by someone without log access?  -> Setup:AccessKey (16+ chars, platform settings) and send {host}/ark-idp/setup#key=<key>; the code is derived from the key
+Standing up a new IdP?                     -> builder.AddArkIdp(); app.UseArkIdp(); run it; finish the Ark.WayMaker at /ark-idp/setup
+Ark.WayMaker on a hosted server?                 -> persistent Setup:DataPath FIRST; setup code from the log or setup-code.txt (AI-RECIPES Recipe 14: Docker, App Service, Container Apps, Elastic Beanstalk)
+Ark.WayMaker run by someone without log access?  -> Setup:AccessKey (16+ chars, platform settings) and send {host}/ark-idp/setup#key=<key>; the code is derived from the key
 Standing up an IdP from a pipeline?        -> AddArkOidcServer(env) + AddArkOidcClient(cfg); set TenantId+BaseUrl+AdminUser:Password
 Onboarding a new application?              -> POST /api/oauth/v1/provision/client (one call, includes the access mapping)
 Turning an app or account off temporarily? -> POST /api/oauth/v1/activation/client | /activation/user (is_active=false; revokes tokens)
@@ -204,10 +207,10 @@ DO NOT:
 - Skip a MySQL/PostgreSQL schema script. The entities will carry columns the tables lack and the
   management API answers a bare 500. Only SQLite self-applies.
 - Run app requests before UseArkAuthData() has bootstrapped the database.
-- Run the setup wizard in a container with the default Setup:DataPath. The container's filesystem is
-  replaced on every restart; settings.json goes with it and the wizard comes back. Point DataPath at
+- Run the Ark.WayMaker in a container with the default Setup:DataPath. The container's filesystem is
+  replaced on every restart; settings.json goes with it and the Ark.WayMaker comes back. Point DataPath at
   a volume (App Service: under /home) first.
-- Tell someone to "open the wizard from localhost" on a hosted server. Outside Development the code is
+- Tell someone to "open the Ark.WayMaker from localhost" on a hosted server. Outside Development the code is
   asked for on localhost too; it comes from the container log or {DataPath}/setup-code.txt.
 ```
 
@@ -216,10 +219,10 @@ DO NOT:
 - Target framework `net10.0`; EF Core `10.0.x` (`net9.0` and EF Core `9.0.x` up to 2.2.1).
 - Current version **2.4.2**; ships with `Ark.oAuth.Client 2.4.2`. 2.4.1 added webhooks, an opt-in module (`AddArkWebhooks()`, see `WEBHOOKS.md`) that changes nothing for a host that does not call it; 2.4.0 was the scale release (indexed lookups, the reference and client-secret caches, the key ring in the database, bounded password hashing) and changes nothing on the wire; 2.3.0 was 2.2.1 moved to .NET 10 / EF Core 10, with no behaviour change.
 - **Next release: OpenID Connect conformance fixes, backward compatible.** `/oauth2/authorize` takes the request as a POSTed form as well as a GET. `updated_at` is a number (epoch seconds), not a date string: never parse it as one. A `request` object is refused with `request_not_supported` (`ark_oauth_server:Compat:IgnoreRequestObject=true` while an application still sends one); send plain parameters or use PAR. Sign-out: send `client_id` and the `id_token_hint` you hold, and register the `post_logout_redirect_uri` byte for byte. A genuine hint is accepted whatever its age; one that does not verify, or a return address with neither hint nor `client_id`, gets an HTTP 400 error page and no redirect, with a Sign out button only while an IdP session is live; an unregistered return address signs the user out and says so (also 400). Do not write a monitor or test that expects 200 from those. Retire a rotated signing key only after the longest application session (`ExpireMins` / `expire_mins`, 480 minutes by default), and give a hosted server a fixed `ark_oauth_server:BaseUrl`, or hints from before an address change fail. A `prompt=login` account switch no longer loops at the consent page (sign-in, consent, sign-in…); `prompt=login` / `max_age` are skipped only for the consent answer that follows a sign-in in the same request (a short-lived proof, `ark_fresh`, in the consent form; a host that overrides `Views/Oidc/Consent.cshtml` must post it too); check `auth_time` when a fresh sign-in matters. Deny always answers `access_denied`. Symptoms and fixes: MIGRATION.md, "Next release".
-- **2.4.9: the onboarding agent is included.** `AddArkIdp()` / `AddArkOidcServer()` register Ark Pilot; the wizard's first page links to `/ark-agent`. Nothing to add in `Program.cs`. It is active only while the server is unconfigured, uses no model unless `ark_onboarding_agent:Llm` names one, and is switched off with `ark_onboarding_agent:Enabled=false`. `AddArkOnboardingAgent(configuration)` is for an application that sets up a server elsewhere (`McpUrl`, `SetupCode`).
+- **2.4.9: the onboarding agent is included.** `AddArkIdp()` / `AddArkOidcServer()` register Ark Pilot; the Ark.WayMaker's first page links to `/ark-agent`. Nothing to add in `Program.cs`. It is active only while the server is unconfigured, uses no model unless `ark_onboarding_agent:Llm` names one, and is switched off with `ark_onboarding_agent:Enabled=false`. `AddArkOnboardingAgent(configuration)` is for an application that sets up a server elsewhere (`McpUrl`, `SetupCode`).
 - **2.4.9: the server is itself an MCP server** (`MCP.md`, code in `Mcp/`). `/ark-idp/mcp` is setup while unconfigured (setup code = bearer token) and the operator's level afterwards; `/{tenant}/mcp` administers a tenant; `/{tenant}/mcp/{client_id}` is one application. Tokens are addressed to the endpoint with `resource` (RFC 8707); `mcp.read` looks, `mcp.manage` changes. Start with `setup_status`, `host_overview` or `tenant_overview`: each ends in `next_steps`. `ark_oauth_server:Mcp:Enabled=false` removes it. Do not write a gateway MCP server in front of the management API for what these tools already do.
 - **2.4.2 adds agent-to-agent (A2A) tokens** (`A2A.md`): `client_credentials` + `audience` and RFC 8693 token exchange issue a token whose `aud` is the target agent's client_id, only to callers the target lists in `ArkClient.a2a_callers`. On by default, inert until a caller is listed; `Oidc:EnableA2A=false` removes it. Logic in `Protocol/ArkAgentTokens.cs`.
-- **2.4.2 also adds the agent mark and an optional audit trail.** `ArkClient.is_agent` is a label (console badge, audit trail), never a permission. `ark_oauth_server:Watch` (`Endpoint` + `ApiKey`, or the wizard's *Audit trail* step) sends every audit line, and every A2A token, refusal, introspection and caller-list change in detail, to an ARK-RAPID Watch node through `Ark.Watch.Client`; without both settings nothing is constructed. Code in `Code/ArkWatch.cs` and `Protocol/ArkAgentAudit.cs`; events and attributes in `A2A.md` → "The audit trail"; status at `GET /api/oauth/v1/watch/status`.
+- **2.4.2 also adds the agent mark and an optional audit trail.** `ArkClient.is_agent` is a label (console badge, audit trail), never a permission. `ark_oauth_server:Watch` (`Endpoint` + `ApiKey`, or the Ark.WayMaker's *Audit trail* step) sends every audit line, and every A2A token, refusal, introspection and caller-list change in detail, to an ARK-RAPID Watch node through `Ark.Watch.Client`; without both settings nothing is constructed. Code in `Code/ArkWatch.cs` and `Protocol/ArkAgentAudit.cs`; events and attributes in `A2A.md` → "The audit trail"; status at `GET /api/oauth/v1/watch/status`.
 - **2.4.9: the audit destination can be changed at run time** on the console's *Audit trail* page (`/{tenant}/admin/audit`) or `POST /api/oauth/v1/watch/settings`. It is stored in the database (`server_settings`), reaches every instance without a restart, and replaces `ark_oauth_server:Watch` until removed; `Watch:AllowConsoleChanges=false` pins it to configuration. Do not write `Watch` into `settings.json` from host code to change the destination at run time: a file reaches one instance and loses to the environment.
 - **Unsupported by design:** implicit grant, hybrid flow, ROPC, plain PKCE, SQL Server.
 - Schema history is tracked in `ark_schema_history`; scripts `00003` (2.0.0), `00004` (2.0.2),
@@ -245,7 +248,7 @@ DO NOT USE WHEN:
 - You need SQL Server, or the implicit/hybrid/ROPC grants.
 
 PRIMARY APIS:
-- builder.AddArkIdp(); app.UseArkIdp();   (zero-config; the setup wizard collects the rest)
+- builder.AddArkIdp(); app.UseArkIdp();   (zero-config; the Ark.WayMaker collects the rest)
 - or: services.AddArkOidcServer(env); services.AddArkOidcClient(configuration);
 - pipeline: UseRouting(); UseArkOidcCors(); UseArkAuthData(); UseArkOidcClient(); UseAuthentication(); UseAuthorization();
 - POST /api/oauth/v1/provision/client        (client + user + redirects + access mapping)
@@ -259,6 +262,7 @@ DefaultPw, UserPasswordMode (admin_managed|email_based|auto), AdminUser{Username
 ShowPoweredBy=true ("Powered by Ark Identity Server" on sign-in pages and console footer),
 Admin{SignOutUrl,LandingUrl}, Oidc{EnableDynamicRegistration=false, RequireRegistrationAccessToken=true,
 EnableDeviceFlow=true, EnablePushedAuthorizationRequests=true, RequirePushedAuthorizationRequests=false,
+DefaultResponseMode="" ("" or query | form_post: the answer to a sign-in when neither request nor client says),
 EnableA2A=true (agent-to-agent tokens, see A2A.md), A2ATokenLifetimeSeconds=300, A2AMaxDelegationDepth=4,
 Mcp{Enabled=true, HostLevel, TenantLevel, ClientLevel, ReadOnly=false, AllowClientSecret=true} beside Oidc (MCP.md),
 AlwaysRequireConsent=false, SessionLifetimeMinutes=480, MaxFailedSignIns=10, LockoutMinutes=15,
@@ -286,7 +290,7 @@ IMPORTANT CONSTRAINTS:
 - Sign-out is browser-wide by default (ark_idp_bid cookie). Back-channel logout notifies only clients
   that registered a backchannel_logout_uri.
 - Deactivating revokes already-issued refresh tokens/sessions; issued access tokens live until expiry.
-- Setup wizard in a container / behind a proxy: the setup code is always required (container log, or
+- Ark.WayMaker in a container / behind a proxy: the setup code is always required (container log, or
   {DataPath}/setup-code.txt); Setup:DataPath must be persistent storage or settings.json is lost on
   restart; App Service also needs ASPNETCORE_FORWARDEDHEADERS_ENABLED=true and one instance.
 

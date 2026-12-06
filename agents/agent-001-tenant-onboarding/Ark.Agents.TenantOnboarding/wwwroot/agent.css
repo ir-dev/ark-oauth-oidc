@@ -1,6 +1,6 @@
 /* Ark Pilot: the onboarding agent's page.
-   The design tokens are the setup wizard's and the sign-in pages' (wwwroot/setup/wizard.css in
-   Ark.oAuth.Oidc), so the agent, the wizard and the server it produces read as one product.
+   The design tokens are the Ark.WayMaker's and the sign-in pages' (wwwroot/setup/waymaker.css in
+   Ark.oAuth.Oidc), so the agent, the Ark.WayMaker and the server it produces read as one product.
    Every size is scaled by --ark-text-scale, as on those pages. */
 
 :root {
@@ -316,7 +316,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     .only-narrow { display: inline-block; }
     .board { display: none; position: fixed; inset: 57px 0 0 0; z-index: 10; background: var(--ark-bg); border-left: 0; }
     body.board-open .board { display: block; }
-    #wizard-link { display: none; }
+    #waymaker-link { display: none; }
     .chip { display: none; }
     .composer-tools span { display: none; }
     .sheet .checks { grid-template-columns: 1fr; }

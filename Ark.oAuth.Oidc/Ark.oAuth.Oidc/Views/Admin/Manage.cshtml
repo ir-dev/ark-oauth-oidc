@@ -19,6 +19,7 @@
     Ark.oAuth.Oidc.Controllers.AdminController.ConsolePolicy(Context.Response);
     var tenant = ViewBag.Tenant as Ark.oAuth.ArkTenant;
     var title = tenant?.display ?? tenant?.name ?? (ViewBag.TenantId as string);
+    var formPostByDefault = (ViewBag.DefaultResponseMode as string) == "form_post";
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -293,14 +294,14 @@
             <div class="ark-field">
                 <label for="cl-response_mode">Sign-in answer (response_mode)</label>
                 <select id="cl-response_mode">
-                    <option value="">The application decides</option>
+                    <option value="">@(formPostByDefault ? "The application decides (this server's default: form post)" : "The application decides")</option>
                     <option value="form_post">Form post: in the body of a POST</option>
                     <option value="query">Query string: in the callback URL</option>
                     <option value="fragment">Fragment: after # in the URL (browser apps)</option>
                 </select>
                 <div class="ark-note">
                     How the answer to a sign-in reaches the application's redirect URI. Left to
-                    the application, it is the query string unless the application asks otherwise.
+                    the application, it is @(formPostByDefault ? "a form post for an application with a secret (this server's default, Oidc:DefaultResponseMode) and the query string for any other," : "the query string") unless the application asks otherwise.
                     Choose <b>Form post</b> when people land on a <b>403</b> from the application's
                     web server straight after signing in: every answer carries
                     <code>iss=https://…</code>, this server's address, and a firewall in front of the

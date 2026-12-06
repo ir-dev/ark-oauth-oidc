@@ -228,7 +228,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             .Text("client_uri", "Its home page.").Text("policy_uri", "Its privacy policy.").Text("tos_uri", "Its terms of service.")
             .Text("logo", "Its logo: an http(s) image URL.")
             .Flag("require_consent", "Always ask people for consent.").Flag("require_par", "Refuse authorization requests that were not pushed.")
-            .Text("response_mode", "How the answer to a sign-in reaches the application. 'application' leaves it to the application (query unless it asks otherwise). " +
+            .Text("response_mode", "How the answer to a sign-in reaches the application. 'application' leaves it to the application (unless it asks otherwise: query, or the server's default where one was set, Oidc:DefaultResponseMode). " +
                 "form_post sends it in a POST body: use it when a firewall in front of the application answers its callback URL with a 403 because of iss=https://… in the query string. " +
                 "A request that names a different mode is then refused.", values: new[] { "application", "form_post", "query", "fragment" })
             .Int("access_token_seconds", "Lifetime of its access tokens.", min: 60, max: 86400)

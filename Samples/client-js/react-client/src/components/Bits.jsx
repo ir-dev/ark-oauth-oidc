@@ -58,7 +58,7 @@ export function CodeBlock({ code, label }) {
   );
 }
 
-/** Field → value rows, e.g. what to type into the wizard. */
+/** Field → value rows, e.g. what to type into the Ark.WayMaker. */
 export function FieldTable({ rows }) {
   return (
     <table className="field-table">

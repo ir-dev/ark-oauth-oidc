@@ -33,22 +33,22 @@ Two applications are involved and they are deliberately kept apart:
 
 **Starting a new identity provider of your own?** You need none of this guide's configuration. Two
 lines in `Program.cs`, `builder.AddArkIdp()` and `app.UseArkIdp()`, then `dotnet run`, and the app
-opens a setup wizard that collects everything (logos, database, signing key, administrator) and
+opens an Ark.WayMaker (the first-run setup) that collects everything (logos, database, signing key, administrator) and
 makes itself the IdP. `Ark.oAuth.Oidc.QuickStart` in this repository is exactly that:
 
 ```bash
 dotnet run --project Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart   # then open https://localhost:7300
 ```
 
-The wizard's first page also links to the agent view, `/ark-agent`, where the onboarding agent collects the
-same answers in a chat and from the colleagues who have them. An AI agent of your own can do the wizard's
+The Ark.WayMaker's first page also links to the agent view, `/ark-agent`, where the onboarding agent collects the
+same answers in a chat and from the colleagues who have them. An AI agent of your own can do the Ark.WayMaker's
 part as well, over MCP: connect it to `https://localhost:7300/ark-idp/mcp`
 with the setup code from the log as its bearer token. See
 [MCP.md](Ark.oAuth.Oidc/Ark.oAuth.Oidc/MCP.md).
 
 ### On a hosted server: the setup code
 
-Anywhere but your own `dotnet run` on localhost, the wizard first asks for a **setup code**. Whoever
+Anywhere but your own `dotnet run` on localhost, the Ark.WayMaker first asks for a **setup code**. Whoever
 finishes setup becomes the administrator, so the code proves you can see the server.
 
 **Easiest: a setup link, no log needed.** Whoever deploys the server adds one setting, beside
@@ -65,14 +65,14 @@ and sends this link to whoever will set the server up. That person does not need
 https://<public address>/ark-idp/setup#key=<the same value>
 ```
 
-The link opens the wizard with the setup code already filled in. When setup is finished the link stops
+The link opens the Ark.WayMaker with the setup code already filled in. When setup is finished the link stops
 working (404), the code file is deleted, and the log asks for the setting to be removed. Never put the
 key in a committed `appsettings.json`.
 
 To try the link on your own machine first, copy the QuickStart's
 `appsettings.Development.sample.json` to `appsettings.Development.json` (gitignored, never published),
-fill in `AccessKey`, and set `RequireToken` to `true` there: on localhost the wizard otherwise asks for
-no code at all. Setting `DataPath` to an empty folder there gives a fresh wizard without touching
+fill in `AccessKey`, and set `RequireToken` to `true` there: on localhost the Ark.WayMaker otherwise asks for
+no code at all. Setting `DataPath` to an empty folder there gives a fresh Ark.WayMaker without touching
 the setup you already have.
 
 **Without a key**, the code is written to the log once at start-up, and kept in
@@ -81,7 +81,7 @@ the setup you already have.
 ```
 warn: Ark.oAuth.Oidc.Setup[0]
       Ark IdP is not configured yet. Open /ark-idp/setup on this server in a browser to run the setup
-      wizard. Enter the setup code N9VL-VTVB-2T5N.
+      Ark.WayMaker. Enter the setup code N9VL-VTVB-2T5N.
 ```
 
 | Host | Where to read it |
@@ -98,15 +98,15 @@ again if it has scrolled past.
 Three things to set **before the first start**, on every host:
 
 * **`ark_oauth_server__Setup__DataPath` on persistent storage**: under `/home` on App Service, an
-  Azure Files mount on Container Apps, EFS on Elastic Beanstalk. The wizard writes the server's
+  Azure Files mount on Container Apps, EFS on Elastic Beanstalk. The Ark.WayMaker writes the server's
   configuration there. On the container's or instance's own disk, the next restart or redeploy brings
-  the wizard back, with a new code. The file paths in the table assume `/home/data/ark-idp`.
+  the Ark.WayMaker back, with a new code. The file paths in the table assume `/home/data/ark-idp`.
 * **One instance** until setup is finished. Without an access key, each instance has its own code.
 * **`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`**, because these hosts end TLS in front of the app.
-  Then enter the `https://` address users will use as the wizard's public URL.
+  Then enter the `https://` address users will use as the Ark.WayMaker's public URL.
 
-Step-by-step for each host, and how to keep the wizard's result on a host with no persistent volume:
-[server README → Running the wizard on a hosted server](Ark.oAuth.Oidc/Ark.oAuth.Oidc/README.md#running-the-wizard-on-a-hosted-server).
+Step-by-step for each host, and how to keep the Ark.WayMaker's result on a host with no persistent volume:
+[server README → Running the Ark.WayMaker on a hosted server](Ark.oAuth.Oidc/Ark.oAuth.Oidc/README.md#running-the-arkwaymaker-on-a-hosted-server).
 
 ### The configured sample pair
 
@@ -547,9 +547,9 @@ for the Ark client package, the raw ASP.NET Core handler, `oidc-client-ts`, Auth
 | `/flows/spa` fails in the browser console with no server-side trace | The origin is missing from `Oidc:CorsOrigins`. |
 | Signed out locally but signing in again asks nothing | Only the cookie scheme was signed out. Sign out of both schemes to end the provider session too. |
 | A port is already in use | Something from a previous run survived. `./run.sh --check-only` tests what is there. |
-| A deployed wizard asks for a setup code | Expected everywhere but `dotnet run` on localhost. Set `ark_oauth_server__Setup__AccessKey` and open the setup link, or read the code on each host: §1, [On a hosted server](#on-a-hosted-server-the-setup-code). |
+| A deployed Ark.WayMaker asks for a setup code | Expected everywhere but `dotnet run` on localhost. Set `ark_oauth_server__Setup__AccessKey` and open the setup link, or read the code on each host: §1, [On a hosted server](#on-a-hosted-server-the-setup-code). |
 | The setup link says it is not valid, or that the server does not accept setup links | The key in the link differs from the setting, or the setting is shorter than 16 characters (the log says so), or the platform has not restarted since it was set. |
-| The wizard comes back after a restart or redeploy, with a new code | `DataPath` is on the container's or instance's own disk: §1, [On a hosted server](#on-a-hosted-server-the-setup-code). |
+| The Ark.WayMaker comes back after a restart or redeploy, with a new code | `DataPath` is on the container's or instance's own disk: §1, [On a hosted server](#on-a-hosted-server-the-setup-code). |
 
 ---
 

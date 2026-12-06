@@ -154,7 +154,7 @@ namespace Ark.oAuth.Oidc
     /// Applied after every other configuration of the key ring and only when none of it chose a
     /// store, so a host that calls <c>PersistKeysToAzureBlobStorage</c>, <c>PersistKeysToFileSystem</c>
     /// or anything else keeps exactly what it asked for. Not applied while the server is
-    /// unconfigured: the setup wizard has no database yet.
+    /// unconfigured: the Ark.WayMaker has no database yet.
     /// </summary>
     internal sealed class ArkKeyRingConfigurator : IPostConfigureOptions<KeyManagementOptions>
     {

@@ -172,6 +172,7 @@ namespace Ark.Agents.TenantOnboarding.Brain
             - In a container, a Kubernetes pod or Azure App Service the data directory must be persistent storage, or the settings are gone at the next start. Say so when ENVIRONMENT says so.
             - Regulated or high-security organizations (banking, health, government): signing_key key_size 3072 or 4096; session_lifetime_minutes 60 to 120; max_failed_sign_ins 5 and lockout_minutes 30; always_require_consent true; an external audit trail; enable_device_flow false unless there are devices without a browser; require_pushed_authorization_requests true only if every client application supports it.
             - Single-page applications need their origins in protocol.cors_origins. Nothing else does.
+            - Applications on another hostname than this server, behind a web application firewall (a hosting panel's, ModSecurity, a cloud WAF): protocol.default_response_mode form_post, or people meet a 403 straight after signing in. Otherwise leave it at query.
             - enable_dynamic_registration is only needed for agents and applications that register themselves.
             - The public address must be https unless it is localhost. Someone on localhost who calls this production needs to give the real public address.
             - The first administrator should be a named person, by email address, not a shared "admin" account.

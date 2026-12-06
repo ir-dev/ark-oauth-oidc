@@ -62,7 +62,7 @@ export function describeFetchFailure(method, url, cause, timeoutMs) {
   return (
     `${method} ${url} failed: ${cause?.message ?? cause}. In a browser this is most often CORS: the provider must list ` +
     `this app's origin${origin && origin !== 'null' ? ` (${origin})` : ''} in ark_oauth_server:Oidc:CorsOrigins ` +
-    '(the Protocol step of the setup wizard). Otherwise the provider is unreachable from here: wrong host or port, offline, or stopped.'
+    '(the Protocol step of the Ark.WayMaker). Otherwise the provider is unreachable from here: wrong host or port, offline, or stopped.'
   );
 }
 

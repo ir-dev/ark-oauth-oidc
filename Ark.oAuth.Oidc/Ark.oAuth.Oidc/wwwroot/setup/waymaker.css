@@ -1,4 +1,4 @@
-/* Ark IdP setup wizard. Same design tokens as the sign-in pages (Views/Oidc/_ArkLayout.cshtml),
+/* Ark.WayMaker: the Ark IdP's first-run setup. Same design tokens as the sign-in pages (Views/Oidc/_ArkLayout.cshtml),
    so the first screen an operator sees and the one their users see read as one product. */
 
 :root {

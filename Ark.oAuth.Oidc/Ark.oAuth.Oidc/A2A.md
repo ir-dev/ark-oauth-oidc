@@ -287,7 +287,7 @@ issued (`token`), each one refused (`a2a_refused`) and each agent token introspe
 (`a2a_agent`) is written whatever `EnableLogTrace` says, with who made it and from where.
 
 **An ARK-RAPID Watch audit server**, when one is configured (`ark_oauth_server:Watch`, or the
-*Audit trail* step of the setup wizard — see the README). There the same events are structured,
+*Audit trail* step of the Ark.WayMaker — see the README). There the same events are structured,
 tamper evident and searchable, under the domain `Agents`:
 
 | `action` | When | Level, outcome |

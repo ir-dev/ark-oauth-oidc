@@ -9,7 +9,7 @@
 
 const SAVED_KEY = 'team-library.ark-settings';
 
-/** The QuickStart IdP with the values the guide asks for in its setup wizard. */
+/** The QuickStart IdP with the values the guide asks for in its Ark.WayMaker. */
 export const QUICKSTART = Object.freeze({
   baseUrl: 'https://localhost:7300',
   tenantId: 'ark_idp',

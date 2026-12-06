@@ -19,7 +19,7 @@ The provider is multi-tenant; administration is not (one operator tenant adminis
 | `Ark.oAuth.Oidc/Ark.Client.Web` | Reference client app — the shape to copy | not published |
 | `Samples/client-js/react-client` | React SPA sample (browser only) on `ark-oauth-client-js`, with a guided QuickStart setup page | not published |
 | `Samples/Idp-Server/Ark.oAuth.Oidc.Host` | Runnable IdP host, configured through appsettings. Its landing page is the project's public site (ark-oauth-host.immanuel.co): it serves `site/` under `/docs`, and points at the deployed QuickStart (ark-oauth-idp.immanuel.co) for anything live (`Showcase` settings, `Samples/Idp-Server/README.md`) | not published |
-| `Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart` | Zero-config IdP host: `AddArkIdp()` + `UseArkIdp()`, setup wizard on first run | not published |
+| `Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart` | Zero-config IdP host: `AddArkIdp()` + `UseArkIdp()`, Ark.WayMaker on first run | not published |
 | `agents/agent-001-tenant-onboarding` | Ark Pilot: an agent that sets a server up by conversation, over the MCP setup tools (library, sample host, checks) | the library ships inside NuGet `Ark.oAuth.Oidc` |
 | `agents/agent-002-support` | Ark Support: the lexicon of known issues (JSON), the matching rules, the .NET matcher, checks, and an Agent Skill for coding agents | inside every package: embedded in both NuGet packages, copied into the other four |
 
@@ -102,14 +102,18 @@ These apply in every language and are the source of most "it just says the passw
   the console setting stops working. On the server (`OidcAuthorizeController`, `ArkResponseModes`):
   a request that names no mode gets the registered one; one that names another is refused in the
   registered mode, after `ClientIfChangedAsync`; a registered mode never silently overrides a named
-  one; a save without `response_mode` leaves it alone. Python, Node and Rust keep the sign-in in
+  one; a save without `response_mode` leaves it alone. The server-wide default
+  (`Oidc:DefaultResponseMode`, the Ark.WayMaker's *Sign-in answer*, `ArkResponseModes.ServerDefault`)
+  comes after both, refuses nothing, and never reaches a public client or a redirect URI that is not
+  http(s); `fragment` is never a server default. Python, Node and Rust keep the sign-in in
   progress behind a `SameSite=Lax` cookie, which a cross-site POST does not carry, so they answer
   the first POST with a relay page that re-posts from the application's own origin (`relay.py`,
   `relay-page.js`, `access/form_post.rs`): only the listed fields, never twice, cookies never
   loosened. Clients of 2.4.9 and earlier other than .NET always name `query`.
 * **A new IdP needs no configuration.** `builder.AddArkIdp()` + `app.UseArkIdp()`; unconfigured, it
-  serves the setup wizard at `/ark-idp/setup` and writes `ark-idp-data/settings.json` (a config
-  source below user secrets / env). Install, by any route (wizard, Ark Pilot, MCP), also writes
+  serves the Ark.WayMaker (the first-run setup flow: that is its name, in code, pages and docs alike;
+  the address and the `Setup:*` settings keep "setup") at `/ark-idp/setup` and writes `ark-idp-data/settings.json` (a config
+  source below user secrets / env). Install, by any route (Ark.WayMaker, Ark Pilot, MCP), also writes
   `ark-idp-{tenant}-keys.json` there: the done screen's Download JSON, private key and machine
   secret included (`SaveKeysFile` in `ArkSetup.cs`; `Setup:SaveKeysFile=false` turns it off). A host with `TenantId` + a connection string never sees it.
   In a container, point `Setup:DataPath` at persistent storage before the first start (App Service:
@@ -117,8 +121,8 @@ These apply in every language and are the source of most "it just says the passw
   For someone without log access: `Setup:AccessKey` (16+ chars, never committed) and the link
   `/ark-idp/setup#key=<key>`; with a key the code is derived from it (`CodeFromAccessKey`), so it is
   stable across instances and restarts. Never log a property named `Code` in `Ark.oAuth.Oidc.Setup`:
-  Ark Pilot takes it to be the setup code. Per-host steps: server README → *Running the wizard on a hosted server*.
-  Wizard code: `Code/ArkSetup.cs`, `Code/ArkIdpHosting.cs`, `wwwroot/setup/`.
+  Ark Pilot takes it to be the setup code. Per-host steps: server README → *Running the Ark.WayMaker on a hosted server*.
+  Ark.WayMaker code: `Code/ArkSetup.cs`, `Code/ArkIdpHosting.cs`, `wwwroot/setup/`.
 * **A second IdP instance needs PostgreSQL or MySQL and nothing else.** The data-protection key
   ring (sign-in form anti-forgery token, console cookie) is kept in the IdP's own database unless the
   provider is SQLite or the host configured its own store (`ark_oauth_server:DataProtectionKeys`).
@@ -190,7 +194,7 @@ These apply in every language and are the source of most "it just says the passw
   database per call, scopes only say look or change; a caller that is not the operator changes nothing
   outside its tenant, and an account only when `users.home_tenant_id` is that tenant; the `ark.*` claims
   are handed out only from the same level or above; in the operator tenant the tenant level *is* the
-  operator's. A tool and its argument check come from one `ArkMcpParams`. Setup tools use the wizard's
+  operator's. A tool and its argument check come from one `ArkMcpParams`. Setup tools use the Ark.WayMaker's
   own validators, and setup secrets that never reach `settings.json` never reach the draft file either.
   The protocol is hand-written (no MCP SDK dependency): test it against the official Python, TypeScript
   and C# clients, in both the 2026-07-28 and the `initialize` era.
@@ -198,12 +202,12 @@ These apply in every language and are the source of most "it just says the passw
   its `README.md` is the spec). `Ark.oAuth.Oidc.csproj` references it with `PrivateAssets="all"` and packs its
   DLL and PDB beside its own (there is no such package to depend on, so anything that builds the server needs
   `agents/` in its checkout or Docker context). `AddArkOidcServer` registers it (`AddBuiltIn`), `UseArkSetup`
-  places its page at `/ark-agent` in front of the setup gate (`UseBuiltIn`), and the wizard's Welcome step links
+  places its page at `/ark-agent` in front of the setup gate (`UseBuiltIn`), and the Ark.WayMaker's Welcome step links
   to it with a status from `AgentStatusReader`. The reference goes one way: the agent uses no `Ark.oAuth.Oidc`
   type, and a change to a setup tool or its fields reaches it through `tools/list` and `setup_fields`. It
   captures the setup code from the start-up log and works `/ark-idp/mcp` with it. Keep these
   true: a configured server builds nothing of it (`AgentGate`); who may open it without a code is the same
-  rule as the wizard's (`ArkSetup.IsLocal`, `AgentAccess.IsLocal`); the status carries no value anybody gave;
+  rule as the Ark.WayMaker's (`ArkSetup.IsLocal`, `AgentAccess.IsLocal`); the status carries no value anybody gave;
   `LookForDatabases` stays off by default; the setup code reaches no page, model or colleague; secrets reach the server and never the model
   (`Brain/Scrubber.cs`, the vault); a value nobody gave is a proposal to click, never stored; a colleague's
   link reaches the sections it names; `setup_complete` is only ever the lead's button. The model sits

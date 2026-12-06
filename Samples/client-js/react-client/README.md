@@ -54,13 +54,13 @@ settings in effect, each with a copy button. Here is the same in brief, for the 
    ```bash
    dotnet dev-certs https --trust          # the app calls the IdP with fetch(); an untrusted cert fails silently
    cd Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart
-   dotnet run                              # https://localhost:7300 → setup wizard
+   dotnet run                              # https://localhost:7300 → Ark.WayMaker
    ```
-2. **Setup wizard:** Public URL `https://localhost:7300`, Tenant id `ark_idp` (issuer
+2. **Ark.WayMaker:** Public URL `https://localhost:7300`, Tenant id `ark_idp` (issuer
    `https://localhost:7300/ark_idp`), SQLite. On the Signing key step click **Generate key pair**.
    Set an administrator, and under *Protocol & security* add the CORS origin `http://localhost:5173`.
    Install, then sign in to the console.
-   *Wizard already done?* Add the origin to `ark_oauth_server.Oidc.CorsOrigins` in
+   *Ark.WayMaker already done?* Add the origin to `ark_oauth_server.Oidc.CorsOrigins` in
    `ark-idp-data/settings.json`. It is read without a restart.
 3. **Register the app:** console → **Provisioning**. Application name `Team Library`, client_id
    `team-library`, application_type `spa`, user = your admin username, redirect_uris

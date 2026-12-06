@@ -98,7 +98,7 @@ namespace Ark.oAuth.Oidc
     ///
     /// Optional, and nothing at all until <c>ark_oauth_server:Watch</c> has an endpoint and a key:
     /// no client is constructed, no thread started, no spool folder made. Once it has them — from
-    /// the setup wizard, a settings file or the environment — the client is built on the first
+    /// the Ark.WayMaker, a settings file or the environment — the client is built on the first
     /// event, and rebuilt when those settings change, with no restart.
     ///
     /// The operator can also set the destination on the console's Audit trail page. That is kept

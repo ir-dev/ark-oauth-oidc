@@ -295,6 +295,27 @@ namespace Ark.oAuth
         }
 
         /// <summary>
+        /// What a server-wide default may be: <c>form_post</c>, or null for the default of the code
+        /// flow (empty, <c>query</c>, or anything this server does not offer as a default). Never
+        /// <c>fragment</c>: only an application that runs in the browser can read one, and that is
+        /// said on its own registration.
+        /// </summary>
+        public static string? ForServer(string? configured) =>
+            string.Equals((configured ?? "").Trim(), FormPost, StringComparison.OrdinalIgnoreCase) ? FormPost : null;
+
+        /// <summary>
+        /// The server's default (<c>Oidc:DefaultResponseMode</c>) as it applies to one request, or
+        /// null where it does not: the client is registered for a mode of its own, it is a public
+        /// client (a browser-only or native application, which a form post does not reach), or the
+        /// redirect URI is not http(s).
+        /// </summary>
+        public static string? ServerDefault(string? configured, ArkClient? client, string? redirectUri)
+        {
+            if (ForServer(configured) == null || client == null || Registered(client) != null || client.IsPublicClient) return null;
+            return Uri.TryCreate(redirectUri, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? FormPost : null;
+        }
+
+        /// <summary>
         /// What a save may carry: null (not carried), empty (the application decides) or one of the
         /// three modes. Returns the value to store, or throws naming the three.
         /// </summary>

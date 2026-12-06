@@ -26,7 +26,7 @@ namespace Ark.oAuth
         }
 
         // Read per use, not captured in the constructor. This is a singleton, and a server started
-        // with nothing configured is configured later, by the setup wizard, without a restart:
+        // with nothing configured is configured later, by the Ark.WayMaker, without a restart:
         // a copy taken at construction would keep the empty one for the life of the process.
         private ArkAuthServerConfig _ser =>
             ArkConfigSnapshot.Server(_config) ?? throw new ApplicationException("server config missing");

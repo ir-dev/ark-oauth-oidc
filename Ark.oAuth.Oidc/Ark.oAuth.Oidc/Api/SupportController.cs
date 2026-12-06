@@ -133,7 +133,8 @@ namespace Ark.oAuth.Oidc
             var people = await Db.user_client_claims.CountAsync(m => m.client_id == client.id);
             var siblings = await Db.clients.AsNoTracking().Where(c => c.tenant_id == client.tenant_id).ToListAsync();
             Uri.TryCreate(BaseUrl, UriKind.Absolute, out var configured);
-            return ArkIdpSupport.CheckClient(client, people, siblings, configured?.Host ?? Request.Host.Host);
+            var server = Protocol.ArkConfigSnapshot.Server(HttpContext.RequestServices.GetRequiredService<IConfiguration>());
+            return ArkIdpSupport.CheckClient(client, people, siblings, configured?.Host ?? Request.Host.Host, server?.Oidc?.DefaultResponseMode);
         }
     }
 }

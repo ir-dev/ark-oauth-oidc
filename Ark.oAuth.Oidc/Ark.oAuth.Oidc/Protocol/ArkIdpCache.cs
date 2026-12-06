@@ -18,7 +18,7 @@ namespace Ark.oAuth.Oidc.Protocol
     /// configuration does.
     ///
     /// The snapshot is replaced when the configuration's reload token fires — a changed
-    /// appsettings file, or the setup wizard's <c>Reload()</c> — so a server configured after it
+    /// appsettings file, or the Ark.WayMaker's <c>Reload()</c> — so a server configured after it
     /// started still picks the new values up without a restart. Treat the returned object as
     /// read-only: it is shared by every request until the next reload.
     /// </summary>
@@ -101,7 +101,7 @@ namespace Ark.oAuth.Oidc.Protocol
             Math.Max(0, ArkConfigSnapshot.Oidc(ctx.Configuration).ReferenceCacheSeconds);
 
         /// <summary>
-        /// One database is one cache: the setup wizard and the data tools open contexts on other
+        /// One database is one cache: the Ark.WayMaker and the data tools open contexts on other
         /// databases from inside the same process, and a row from one must never answer for another.
         /// </summary>
         private static string Key(ArkDataContext ctx, string kind, string id) =>

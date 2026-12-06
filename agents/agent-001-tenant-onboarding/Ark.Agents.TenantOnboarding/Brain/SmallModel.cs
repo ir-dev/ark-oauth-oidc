@@ -114,6 +114,7 @@ namespace Ark.Agents.TenantOnboarding.Brain
             ["attempts"] = new[] { "protocol.max_failed_sign_ins", "protocol.lockout_minutes" }, ["locked"] = new[] { "protocol.max_failed_sign_ins", "protocol.lockout_minutes" },
             ["2048"] = new[] { "signing_key.key_size" }, ["3072"] = new[] { "signing_key.key_size" }, ["4096"] = new[] { "signing_key.key_size" },
             ["privacy"] = new[] { "organization.privacy_url" }, ["terms"] = new[] { "organization.terms_url" }, ["consent"] = new[] { "protocol.always_require_consent" },
+            ["firewall"] = new[] { "protocol.default_response_mode" }, ["waf"] = new[] { "protocol.default_response_mode" }, ["modsecurity"] = new[] { "protocol.default_response_mode" },
             ["tv"] = new[] { "protocol.enable_device_flow" }, ["devices"] = new[] { "protocol.enable_device_flow" }, ["subject"] = new[] { "email.subject" }
         };
 

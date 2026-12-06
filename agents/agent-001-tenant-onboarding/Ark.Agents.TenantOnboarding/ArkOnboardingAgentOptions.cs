@@ -30,7 +30,7 @@ namespace Ark.Agents.TenantOnboarding
 
         /// <summary>
         /// While the server is not set up, send a browser that opens <c>/</c> to the agent instead of the
-        /// wizard. Off: it meets the wizard, whose first page links here.
+        /// Ark.WayMaker. Off: it meets the Ark.WayMaker, whose first page links here.
         /// </summary>
         public bool GreetAtRoot { get; set; }
 

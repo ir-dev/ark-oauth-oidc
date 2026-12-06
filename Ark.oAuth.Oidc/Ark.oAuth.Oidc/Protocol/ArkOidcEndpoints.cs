@@ -46,6 +46,18 @@ namespace Ark.oAuth.Oidc.Protocol
         public bool RequirePushedAuthorizationRequests { get; set; } = false;
 
         /// <summary>
+        /// How a sign-in is answered when neither the request nor the client's registration says.
+        /// Empty or <c>query</c>: in the callback URL, the default of the code flow. <c>form_post</c>:
+        /// in the body of a POST, for a server whose applications sit behind a firewall that refuses
+        /// <c>iss=https://…</c> in a query string (the Ark.WayMaker asks: Protocol &amp; security,
+        /// Sign-in answer). It is a default and refuses nothing: a request that names a mode gets
+        /// that mode, and a client's own registration (console: Sign-in answer) comes first. It
+        /// reaches only an application that can read a form post: one with a secret or a key, at an
+        /// http(s) redirect URI. Any other value reads as empty. See <see cref="ArkResponseModes.ServerDefault"/>.
+        /// </summary>
+        public string DefaultResponseMode { get; set; } = "";
+
+        /// <summary>
         /// Let <c>/oauth/{tenant}/v1/token</c> redeem the codes of a client that has a secret. Off: that
         /// endpoint authenticates no client, so there it would stand for nothing. On only while an
         /// application registered with a secret is still on the v1 flow.

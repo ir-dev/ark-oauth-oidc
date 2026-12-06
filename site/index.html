@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ARK Identity Server</title>
-<meta name="description" content="A self-hosted OAuth 2.1 / OpenID Connect identity provider for ASP.NET Core. Two lines and a setup wizard make it your IdP; one call onboards an app; one console governs every tenant. Clients for .NET, Python, Node and the browser.">
+<meta name="description" content="A self-hosted OAuth 2.1 / OpenID Connect identity provider for ASP.NET Core. Two lines and an Ark.WayMaker make it your IdP; one call onboards an app; one console governs every tenant. Clients for .NET, Python, Node and the browser.">
 <meta property="og:title" content="ARK Identity Server">
 <meta property="og:description" content="Your own OAuth 2.1 / OpenID Connect provider in two lines of C#. Sign-in for any app with two settings. Every tenant governed from one console.">
 <meta property="og:type" content="website">
@@ -254,7 +254,7 @@
   .note { margin: 18px 0 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: .9rem; color: var(--muted); }
   .note strong { color: var(--ink); }
 
-  /* wizard mock */
+  /* Ark.WayMaker mock */
   .window { overflow: hidden; }
   .window-bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 70%, var(--surface)); }
   .window-bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); display: inline-block; }
@@ -612,7 +612,7 @@
         <h1>Your own identity provider, <em>in two lines.</em></h1>
         <p class="lede">
           ARK is a self-hosted OAuth 2.1 / OpenID Connect provider for ASP.NET Core. Add two lines, open a
-          browser and answer the setup wizard: the same process is now your IdP. Apps sign in with two
+          browser and answer the Ark.WayMaker: the same process is now your IdP. Apps sign in with two
           settings in .NET, Python, Node or the browser, and one console governs every tenant.
         </p>
         <div class="cta">
@@ -643,7 +643,7 @@
 <pre><span class="k">var</span> builder = WebApplication.CreateBuilder(args);
 builder.AddArkIdp();     <span class="c">// that's the configuration</span>
 <span class="k">var</span> app = builder.Build();
-app.UseArkIdp();         <span class="c">// wizard → IdP, no restart</span>
+app.UseArkIdp();         <span class="c">// Ark.WayMaker → IdP, no restart</span>
 app.Run();</pre>
         </div>
       </div>
@@ -662,9 +662,9 @@ app.Run();</pre>
         <article class="card step">
           <div class="num"><b>1</b>Run the provider</div>
           <div class="big"><span>2</span> lines of C#</div>
-          <p>Add <code>AddArkIdp()</code> and <code>UseArkIdp()</code>, then run. A browser wizard asks for the rest, and the same process becomes the IdP.</p>
+          <p>Add <code>AddArkIdp()</code> and <code>UseArkIdp()</code>, then run. A browser Ark.WayMaker asks for the rest, and the same process becomes the IdP.</p>
           <div class="code"><pre>dotnet add package Ark.oAuth.Oidc</pre></div>
-          <a class="more" href="#setup">The setup wizard →</a>
+          <a class="more" href="#setup">The Ark.WayMaker →</a>
         </article>
         <article class="card step">
           <div class="num"><b>2</b>Onboard the app</div>
@@ -684,14 +684,14 @@ app.Run();</pre>
     </div>
   </section>
 
-  <!-- ===== Setup wizard ===== -->
+  <!-- ===== Ark.WayMaker ===== -->
   <section id="setup">
     <div class="wrap two">
       <div>
         <div class="kicker">Set up an IdP <span class="pill">since 2.1.3</span></div>
         <h2>Install the package. Run it. Answer eight questions.</h2>
         <p class="lead">
-          Started with no tenant and no database, the server sends every page to a setup wizard at
+          Started with no tenant and no database, the server sends every page to an Ark.WayMaker at
           <code>/ark-idp/setup</code>. When you press <strong>Install</strong> it writes the settings,
           creates and seeds the database and reloads its configuration. The same running process then
           serves the sign-in page and the admin console, with no restart.
@@ -699,8 +699,8 @@ app.Run();</pre>
         <ol class="checklist">
           <li><span class="n">1</span><span><strong>Any database.</strong> SQLite, PostgreSQL or MySQL, with <em>Test connection</em>. Point it at an existing Ark database and it attaches instead of re-seeding.</span></li>
           <li><span class="n">2</span><span><strong>Your keys.</strong> Generate RSA 2048, 3072 or 4096, or import a PEM. The private half goes into the database, never into the settings file.</span></li>
-          <li><span class="n">3</span><span><strong>Safe on a network.</strong> Outside Development, and from any other machine, the wizard asks for the setup code printed in the start-up log. After install, <code>/ark-idp/setup</code> answers 404.</span></li>
-          <li><span class="n">4</span><span><strong>Overridable.</strong> The wizard's <code>settings.json</code> sits below user secrets and environment variables, so a key vault can still override any value.</span></li>
+          <li><span class="n">3</span><span><strong>Safe on a network.</strong> Outside Development, and from any other machine, the Ark.WayMaker asks for the setup code printed in the start-up log. After install, <code>/ark-idp/setup</code> answers 404.</span></li>
+          <li><span class="n">4</span><span><strong>Overridable.</strong> The Ark.WayMaker's <code>settings.json</code> sits below user secrets and environment variables, so a key vault can still override any value.</span></li>
         </ol>
         <div class="stack" style="margin-top:22px">
           <div class="code">
@@ -708,13 +708,13 @@ app.Run();</pre>
 <pre>git clone https://github.com/ir-dev/ark-oauth-oidc
 cd ark-oauth-oidc
 dotnet run --project Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart
-<span class="c"># open https://localhost:7300 → the wizard</span></pre>
+<span class="c"># open https://localhost:7300 → the Ark.WayMaker</span></pre>
           </div>
         </div>
-        <p class="note"><strong>Pipeline-built?</strong> A host that already has <code>TenantId</code> and a connection string never sees the wizard. The configured route, <code>AddArkOidcServer</code>, is released on NuGet today. See the <a href="https://github.com/ir-dev/ark-oauth-oidc#s8--stand-up-the-identity-provider">S8 scenario</a>.</p>
+        <p class="note"><strong>Pipeline-built?</strong> A host that already has <code>TenantId</code> and a connection string never sees the Ark.WayMaker. The configured route, <code>AddArkOidcServer</code>, is released on NuGet today. See the <a href="https://github.com/ir-dev/ark-oauth-oidc#s8--stand-up-the-identity-provider">S8 scenario</a>.</p>
       </div>
 
-      <div class="card window" aria-label="Illustration of the setup wizard">
+      <div class="card window" aria-label="Illustration of the Ark.WayMaker">
         <div class="window-bar"><i></i><i></i><i></i><span class="url">https://localhost:7300/ark-idp/setup</span></div>
         <div class="wiz">
           <ol class="wiz-steps" id="wizSteps"></ol>
@@ -807,7 +807,7 @@ dotnet run --project Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart
         <h2>One operator. Every tenant. Every instance.</h2>
         <p>
           Each tenant is its own issuer, with its own signing key, discovery document and branding.
-          Administration is deliberately single-operator: the tenant you named in the wizard governs all
+          Administration is deliberately single-operator: the tenant you named in the Ark.WayMaker governs all
           of them, from one console and one API that a pipeline can drive too.
         </p>
       </div>
@@ -1188,7 +1188,7 @@ signOut.onclick = () =&gt; ark.signoutRedirect(); <span class="c">// app + provi
         <article class="card pkg">
           <div class="reg">NuGet <span class="ver" data-reg="nuget" data-id="ark.oauth.oidc">·</span></div>
           <h3>Ark.oAuth.Oidc</h3>
-          <p>The identity provider: setup wizard, sign-in, consent, admin console, provisioning and data tools.</p>
+          <p>The identity provider: Ark.WayMaker, sign-in, consent, admin console, provisioning and data tools.</p>
           <div class="install">dotnet add package Ark.oAuth.Oidc</div>
           <div class="links"><a href="https://www.nuget.org/packages/Ark.oAuth.Oidc">nuget.org</a><a href="https://github.com/ir-dev/ark-oauth-oidc/tree/main/Ark.oAuth.Oidc/Ark.oAuth.Oidc">Source</a></div>
         </article>
@@ -1612,7 +1612,7 @@ signOut.onclick = () =&gt; ark.signoutRedirect(); <span class="c">// app + provi
     setTimeout(() => (b.textContent = 'Copy'), 1400);
   });
 
-  // ----- setup wizard illustration: the eight steps the real wizard walks through -----
+  // ----- Ark.WayMaker illustration: the eight steps the real Ark.WayMaker walks through -----
   const wiz = [
     ['Organization & branding', [['Organization', 'Sentinel Forge'], ['Logo', 'sentinel-forge.png · live sign-in preview'], ['Terms / privacy', 'https://sentinelforge.example/legal']]],
     ['Server address', [['Public URL', 'https://id.sentinelforge.example'], ['Operator tenant', 'sf_idp'], ['Issuer it will produce', 'https://id.sentinelforge.example/sf_idp']]],

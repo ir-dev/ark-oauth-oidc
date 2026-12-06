@@ -228,7 +228,9 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
     request that names no `response_mode` is answered in that mode, and one that names another gets
     `error=invalid_request` ("this client is registered for response_mode X; the request asked for Y"), returned in the
     registered mode. A save that does not carry the field leaves it alone, so an older console tab or script cannot
-    clear it. It exists for one case above all: a firewall in front of an application that answers
+    clear it. For the whole server there is `Oidc:DefaultResponseMode` (`form_post`, or empty), which the
+    Ark.WayMaker asks for as *Sign-in answer*: it applies after the request and the client's own setting, refuses
+    nothing, and reaches only a client with a secret or a key at an http(s) redirect URI. Unset, nothing changes. It exists for one case above all: a firewall in front of an application that answers
     `/signin-oidc?code=…&iss=https://…` with its own 403, because it reads `iss` (RFC 9207) as a link to another site.
     Setting *Form post* moves the answer into a POST body with no application redeployed, for every version of
     `Ark.oAuth.Client` (the stock handler names no mode and reads a form post) and for the Python, Node and Rust
@@ -304,7 +306,7 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
   - **The setup code is asked for outside Development, on localhost too**, and in Development whenever the request
     carries an `X-Forwarded-*`, `X-Original-*`, `Forwarded` or `X-Real-IP` header. A server that has been configured
     never falls back into setup: unreadable or missing settings answer 503 `configuration_unavailable`. Setting it up
-    again means moving the file away and restarting. A wizard-installed server whose database is empty does not seed
+    again means moving the file away and restarting. An Ark.WayMaker-installed server whose database is empty does not seed
     an administrator with `DefaultPw`.
   - MCP: `ark.*`, `service_role` and the operator console's claims are refused for an account another tenant manages;
     other access to one needs `confirm` with that tenant's name, and making an existing account an administrator
@@ -340,17 +342,17 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
     of that name in another tenant for something else.
   - Bootstrap fix: a database holding only the webhook module's tables is now given the core schema.
   - The onboarding agent is part of the package (a second assembly in `lib/`, no new dependency). It does
-    anything only on a server that is **not** configured: there the wizard's first page links to `/ark-agent`,
+    anything only on a server that is **not** configured: there the Ark.WayMaker's first page links to `/ark-agent`,
     and the host's log carries its start-up lines. A configured server registers no route for it, so a tenant
     or page of that name is untouched. `ark_onboarding_agent:Enabled=false` removes it; so does switching off
-    the wizard, MCP or its host level. Set a server up with **one instance** running: the conversation is in
+    the Ark.WayMaker, MCP or its host level. Set a server up with **one instance** running: the conversation is in
     that process and in `agent-state.json`, not shared.
   - Console: an **MCP** page for the operator, `/{tenant}/admin/mcp`, over `GET /api/oauth/v1/mcp/endpoints`.
   - Dependency: `Ark.Watch.Client` **0.1.6** (was 0.1.3), with `Ark.Watch.Core` 0.1.6. The client's code is unchanged
     since 0.1.1 (0.1.4 to 0.1.6 changed the Watch server only); `System.IO.Hashing` stays on 10.0.15. A host that
     pins `Ark.Watch.Client` or `Ark.Watch.Core` itself raises the pin to 0.1.6.
   - Setup link: `ark_oauth_server:Setup:AccessKey` (16+ characters) adds `POST /ark-idp/setup/api/code` and makes
-    `/ark-idp/setup#key=<key>` open the wizard with the setup code filled in. With a key set, the setup code is
+    `/ark-idp/setup#key=<key>` open the Ark.WayMaker with the setup code filled in. With a key set, the setup code is
     derived from it instead of being random, and `setup-code.txt` is rewritten to match. `GET /ark-idp/setup/api/state`
     carries `setup_link`. A configured server, or one without the setting, behaves exactly as before.
     A host that overrides `Views/Admin/_ConsoleHeader.cshtml` has no link to it until it adds one
@@ -399,7 +401,7 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
     its output. `AddArkOidcServer` now also calls `AddHttpContextAccessor()`.
   - **`ark_oauth_server:Watch`** (`Enabled`, `Endpoint`, `ApiKey`, `Application`, `Environment`,
     `SpoolDirectory`, `IncludeProtocolTrace`): sends the audit trail to an ARK-RAPID Watch node.
-    The setup wizard has a step for it. See the README, "Audit trail".
+    The Ark.WayMaker has a step for it. See the README, "Audit trail".
   - **New rows in `audit_trace`.** A refused agent-token request (`a2a_refused`) and an introspected
     agent token (`a2a_introspect`) are now traced when `EnableLogTrace` is on; before, a refusal
     left no row. A change to an agent's caller list (`a2a_callers`) or mark (`a2a_agent`) is
@@ -467,7 +469,7 @@ CREATE INDEX IF NOT EXISTS "IX_sessions_browser_id" ON sessions (browser_id);
   - No schema change, no migration, no configuration change. A database created by 2.2.x opens as
     it is (checked on SQLite, PostgreSQL 16 and MySQL 8.4).
 - **2.2.1**: 2.2.0 republished through the release workflow; the files differ only in the version.
-- **2.2.0 — security release**, **2.1.6 — landing page after sign-in**, **2.1.3 — setup wizard and
+- **2.2.0 — security release**, **2.1.6 — landing page after sign-in**, **2.1.3 — Ark.WayMaker and
   appearance picker**: see `<PackageReleaseNotes>` in the .csproj, which has them in full.
 
 - **2.0.14 — management API authorization (breaking).**

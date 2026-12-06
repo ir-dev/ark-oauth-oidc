@@ -12,10 +12,10 @@ using Microsoft.AspNetCore.Http.Features;
 namespace Ark.Agents.TenantOnboarding.Hosting
 {
     /// <summary>
-    /// The agent's page and the API behind it, as middleware in front of the setup wizard.
+    /// The agent's page and the API behind it, as middleware in front of the Ark.WayMaker.
     ///
     /// In front of it because an identity server that is not set up answers every other request
-    /// with its wizard: a page mapped the usual way would never be reached. Nothing here needs
+    /// with its Ark.WayMaker: a page mapped the usual way would never be reached. Nothing here needs
     /// routing, authentication or MVC, so in an application that is not the identity server it can be,
     /// and is, the first thing in the pipeline.
     /// </summary>
@@ -79,8 +79,8 @@ namespace Ark.Agents.TenantOnboarding.Hosting
 
             if (!request.Path.StartsWithSegments(_rt.Prefix, out var rest))
             {
-                // A browser that opens an unconfigured server meets the agent, not the wizard. The
-                // wizard is one link away, and still where it always was.
+                // A browser that opens an unconfigured server meets the agent, not the Ark.WayMaker. The
+                // Ark.WayMaker is one link away, and still where it always was.
                 if (_rt.Options.GreetAtRoot && _rt.SameProcess && Ws.Phase is AgentPhase.Starting or AgentPhase.Collecting && !_rt.ServerConfigured
                     && HttpMethods.IsGet(request.Method) && request.Path.Value is "/" or ""
                     && request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase))
@@ -282,7 +282,7 @@ namespace Ark.Agents.TenantOnboarding.Hosting
             }
             if (person == null && _access.IsLocal(context) && _rt.Code.Code != null)
             {
-                // At the machine itself: the setup lead, as for the wizard.
+                // At the machine itself: the setup lead, as for the Ark.WayMaker.
                 person = new Participant { Id = Workspace.NewId(), Role = "lead", Department = "Setup lead" };
                 lock (Ws.Sync) Ws.People[person.Id] = person;
                 _access.SignIn(context, person);
@@ -298,7 +298,7 @@ namespace Ark.Agents.TenantOnboarding.Hosting
                 ["small"] = person != null && _rt.Brain.SmallModel,
                 ["notice"] = person == null || Ws.ModelNotice == null ? null : person.IsLead ? Ws.ModelNotice
                     : "I am going on without my language model for now, one question at a time. The board works as always.",
-                ["wizard"] = _rt.SameProcess ? $"{context.Request.PathBase}/ark-idp/setup" : null
+                ["waymaker"] = _rt.SameProcess ? $"{context.Request.PathBase}/ark-idp/setup" : null
             };
             if (Ws.Phase == AgentPhase.Starting)
             {
@@ -449,7 +449,7 @@ namespace Ark.Agents.TenantOnboarding.Hosting
                     await Fail(context, 403, "That is not the setup code in this server's start-up log.");
                     return;
                 }
-                // The wizard presents the code here too, each time its page is opened: whoever is the
+                // The Ark.WayMaker presents the code here too, each time its page is opened: whoever is the
                 // lead already stays the same person, with the conversation they have.
                 if (_access.Who(context) is not { IsLead: true })
                 {

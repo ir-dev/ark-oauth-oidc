@@ -50,7 +50,7 @@ namespace Ark.oAuth.Oidc
         }
         protected override void OnConfiguring(DbContextOptionsBuilder options)
         {
-            // A context built with explicit options keeps them — the setup wizard tests a
+            // A context built with explicit options keeps them — the Ark.WayMaker tests a
             // connection string before it is anybody's configuration.
             if (options.IsConfigured) return;
             var ser = Protocol.ArkConfigSnapshot.Server(_config) ?? throw new ApplicationException("server config missing");

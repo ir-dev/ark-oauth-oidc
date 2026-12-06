@@ -231,7 +231,7 @@ namespace Ark.oAuth.Oidc.Webhooks
             {
                 if (_dbs.TryResolve(Options.ControlDatabase) == null)
                 {
-                    // Before the setup wizard has written a connection string there is nothing to read.
+                    // Before the Ark.WayMaker has written a connection string there is nothing to read.
                     LastError = "no database configured yet";
                     return;
                 }
@@ -300,7 +300,7 @@ namespace Ark.oAuth.Oidc.Webhooks
         {
             Running = true;
             // Not at the first instruction: the IdP's own bootstrap runs on the first requests,
-            // and the setup wizard may not have written a connection string yet.
+            // and the Ark.WayMaker may not have written a connection string yet.
             try { await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken); }
             catch (OperationCanceledException) { return; }
 

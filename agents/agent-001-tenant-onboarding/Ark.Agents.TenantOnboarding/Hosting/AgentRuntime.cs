@@ -224,7 +224,7 @@ namespace Ark.Agents.TenantOnboarding.Hosting
     ///
     /// It waits for the server to listen, takes the setup code, connects to the setup tools with
     /// it, looks around the host, and then keeps watch: for values that arrive by another route
-    /// (the wizard, another agent), for colleagues who have gone quiet, and for the moment setup
+    /// (the Ark.WayMaker, another agent), for colleagues who have gone quiet, and for the moment setup
     /// is finished, by whichever route, after which it has nothing left to do and says so.
     /// </summary>
     internal sealed class OnboardingAgentService : BackgroundService
@@ -280,7 +280,7 @@ namespace Ark.Agents.TenantOnboarding.Hosting
                         {
                             announced = true;
                             _log.LogWarning(
-                                "Onboarding agent: ready. Open {Path} on this server (the setup wizard links to it) and set it up by conversation. " +
+                                "Onboarding agent: ready. Open {Path} on this server (the Ark.WayMaker links to it) and set it up by conversation. " +
                                 "I hold the setup code (from {From}); from another machine you will be asked for it once.",
                                 _rt.Prefix, _rt.Code.From);
                         }
@@ -319,7 +319,7 @@ namespace Ark.Agents.TenantOnboarding.Hosting
             }
             if (_rt.ServerConfigured)
             {
-                // Finished by the wizard, or by an operator who configured the host.
+                // Finished by the Ark.WayMaker, or by an operator who configured the host.
                 ws.SetPhase(AgentPhase.NotNeeded);
                 ws.Forget();
                 _log.LogInformation("Onboarding agent: the server was set up by another route. Nothing left to do.");
@@ -425,9 +425,9 @@ namespace Ark.Agents.TenantOnboarding.Hosting
         public AgentAccess(AgentRuntime runtime) => _rt = runtime;
 
         /// <summary>
-        /// The setup wizard's own rule for "a person at this machine": a Development server, a
+        /// The Ark.WayMaker's own rule for "a person at this machine": a Development server, a
         /// loopback connection, no forwarding headers, a loopback host name. Anyone else proves they
-        /// can see the server by entering its setup code, as they would for the wizard.
+        /// can see the server by entering its setup code, as they would for the Ark.WayMaker.
         ///
         /// Development only, because outside it loopback proves nothing: a proxy on the same host
         /// that forwards neither the visitor's address nor the name they asked for (nginx's bare

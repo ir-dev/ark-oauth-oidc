@@ -122,6 +122,8 @@ namespace Ark.Agents.TenantOnboarding.Brain
         const RegexOptions Flags = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         static readonly Regex RegulatedWords = new(
             @"(?<!\b(?:not|isn't|aren't|no|never)\b[^.]{0,24})\b(?:regulated|regulator|high-security|bank(?:ing)?|payments?|fintech|pci(?:[- ]dss)?|hipaa|health ?care|hospital|insurance|insurer|government|public sector|defen[cs]e|fca|sox|gxp)\b", Flags);
+        // A firewall in front of the applications: what makes the query-string answer to a sign-in fail with a 403.
+        static readonly Regex FirewallWords = new(@"(?<!\b(?:not|isn't|aren't|no|without)\b[^.]{0,24})\b(?:web application firewall|waf|mod[_ ]?security|firewall)\b", Flags);
         static readonly Regex ProductionWords = new(@"(?<!\b(?:not|isn't|no|non)\b[^.]{0,16})\b(?:production|prod|go[- ]live)\b", Flags);
 
         /// <summary>
@@ -135,6 +137,7 @@ namespace Ark.Agents.TenantOnboarding.Brain
             if (!p.IsLead) return (null, proposals);
             var regulated = RegulatedWords.IsMatch(message);
             var production = regulated || ProductionWords.IsMatch(message);
+            var firewall = FirewallWords.IsMatch(message);
             lock (ws.Sync)
             {
                 void Suggest(string section, string field, JsonNode value, string why)
@@ -145,6 +148,8 @@ namespace Ark.Agents.TenantOnboarding.Brain
                 }
 
                 if (production) Suggest("database", "provider", "postgres", "Production belongs on PostgreSQL or MySQL: SQLite is one file on one machine, and a second instance is impossible with it.");
+                if (firewall) Suggest("protocol", "default_response_mode", "form_post",
+                    "Behind a web application firewall people can meet a 403 straight after signing in: the firewall refuses this server's address in the callback's query string. A form post does not put it there.");
                 if (regulated)
                 {
                     Suggest("signing_key", "key_size", 3072, "Regulated environments usually ask for at least 3072-bit keys.");
@@ -156,7 +161,8 @@ namespace Ark.Agents.TenantOnboarding.Brain
             }
             return (proposals.Count == 0 ? null
                 : regulated ? "For a regulated organization I would tighten these. Accept the ones you want."
-                : "For production I would not stay on the default here.", proposals);
+                : production ? "For production I would not stay on the default here."
+                : "With a firewall in front of the applications I would change one default.", proposals);
         }
     }
 }

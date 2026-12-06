@@ -40,17 +40,17 @@ export default function SetupGuide() {
         <Step n={1} title="Start the QuickStart identity provider">
           <p>
             <code>Ark.oAuth.Oidc.QuickStart</code> is a complete IdP with nothing configured: two lines of C# and a setup
-            wizard. From the repository root:
+            Ark.WayMaker. From the repository root:
           </p>
           <CodeBlock code={'dotnet dev-certs https --trust\ncd Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart\ndotnet run'} />
           <p>
-            It opens <a href={baseUrl} target="_blank" rel="noreferrer">{baseUrl}</a>, which serves the setup wizard
+            It opens <a href={baseUrl} target="_blank" rel="noreferrer">{baseUrl}</a>, which serves the Ark.WayMaker
             while nothing is configured. Trust the development certificate first: this app calls the IdP with{' '}
             <code>fetch()</code>, and the browser reports an untrusted certificate there only as "Failed to fetch".
           </p>
         </Step>
 
-        <Step n={2} title="Run the setup wizard">
+        <Step n={2} title="Run the Ark.WayMaker">
           <p>Defaults are fine wherever this table says nothing. The values that matter:</p>
           <FieldTable
             rows={[
@@ -71,9 +71,9 @@ export default function SetupGuide() {
             Then <b>Review &amp; install → Install</b>, and <b>Sign in to the admin console</b> from the done screen.
           </p>
           <details className="callout">
-            <summary>Wizard already finished, without this origin?</summary>
+            <summary>Ark.WayMaker already finished, without this origin?</summary>
             <p>
-              The wizard runs once. Add the origin to <code>ark-idp-data/settings.json</code> in the QuickStart folder
+              The Ark.WayMaker runs once. Add the origin to <code>ark-idp-data/settings.json</code> in the QuickStart folder
               instead, keeping everything else in the file. The IdP reads the change without a restart.
             </p>
             <CodeBlock code={`"ark_oauth_server": {\n  "Oidc": {\n    "CorsOrigins": [ "${origin}" ]\n  }\n}`} />
@@ -92,7 +92,7 @@ export default function SetupGuide() {
               ['Application name', 'Team Library'],
               ['client_id', clientId],
               ['application_type', 'spa'],
-              ['User name or email', <span key="user">your administrator's username</span>, 'Or a new email address: a new account signs in with the default password from the wizard.'],
+              ['User name or email', <span key="user">your administrator's username</span>, 'Or a new email address: a new account signs in with the default password from the Ark.WayMaker.'],
               ['redirect_uris', redirectUri],
               [
                 'Claims for the mapping',

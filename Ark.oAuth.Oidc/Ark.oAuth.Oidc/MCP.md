@@ -23,7 +23,7 @@ Beside every endpoint, public and without a secret:
 | Configuration: the `mcpServers` block, and the token request for an unattended agent | `{endpoint}/config` |
 | Protected resource metadata (RFC 9728) | `{root}/.well-known/oauth-protected-resource/{path of the endpoint}` |
 
-The first two are there as soon as the setup wizard is: before there is a tenant, a database or an issuer.
+The first two are there as soon as the Ark.WayMaker is: before there is a tenant, a database or an issuer.
 After setup the third is named in every `401`, and the issuer's discovery document lists the tenant's
 endpoint under `protected_resources`. The server card follows SEP-2127, whose format is not final; what is
 specific to this server is under `_meta`.
@@ -51,7 +51,7 @@ An agent can set it up instead: connect it to the MCP server at /ark-idp/mcp wit
 ```
 
 The server brings an agent that does this, with a page for the people it needs answers from: `/ark-agent`,
-linked from the wizard's first page (see the README, "The setup wizard"). The tools are the same for any other.
+linked from the Ark.WayMaker's first page (see the README, "The Ark.WayMaker"). The tools are the same for any other.
 
 The agent collects one section at a time, in any order, over as many conversations as it takes. Every
 section names the department that usually has the answer and the question to ask, and every value keeps
@@ -70,7 +70,7 @@ who supplied it.
 Only `company_name`, `base_url`, `tenant_id` and the administrator's `username` are required, plus
 `users.default_password` unless `users.password_mode` is `email_based`: the console and the provisioning API
 create every new account on it and refuse to without it, so `setup_status` lists it as missing. The checks
-are the wizard's own. `setup_complete` needs the `review_id` of the draft as it stands and the tenant id
+are the Ark.WayMaker's own. `setup_complete` needs the `review_id` of the draft as it stands and the tenant id
 repeated, so a value changed after a person agreed to the plan stops the install. What is checked and what is
 installed are taken from the draft in one look, so a value stored at that moment is not slipped in.
 
@@ -81,14 +81,14 @@ file (MySQL) or a password file (PostgreSQL) is refused.
 **What an agent never has to hold.** Leave the administrator's password out: the account starts on a random
 one that is written to no file, and `setup_complete` returns a one-time link with which the administrator sets
 their own. A password the agent does supply is recorded, once the database is seeded, in `settings.json`
-(`AdminUser:Password`) and the keys file, as it is for the wizard. The signing
+(`AdminUser:Password`) and the keys file, as it is for the Ark.WayMaker. The signing
 key is generated inside the server. The database and SMTP passwords are held in `setup-draft.json` in the
 data directory (readable only by the server's account, git-ignored, deleted when setup finishes by either
 route), because they end up in `settings.json` there anyway. A password, imported key or machine secret that
 is supplied anyway stays in memory and has to be given again after a restart.
 
 `setup_complete` answers with the issuer, the machine credential (once), the administrator's link (once) and
-the configuration of the tenant's own MCP server. It also writes the wizard's keys file,
+the configuration of the tenant's own MCP server. It also writes the Ark.WayMaker's keys file,
 `ark-idp-{tenant}-keys.json` (signing key pair, machine credential, and the administrator's password when one
 was given rather than left to the link; mode 0600), into the data directory and
 answers with its path as `keys_file`; the private key itself is never in the answer. `keys_file` is null when an
@@ -96,7 +96,7 @@ existing database was attached, with `Setup:SaveKeysFile=false`, or when the fil
 setup is complete regardless). From then on the setup code opens nothing.
 
 The setup code is always required here, also from localhost, and a browser's `Origin` is refused: the
-wizard's exemption is for a developer at a browser, on this machine, in the Development environment.
+Ark.WayMaker's exemption is for a developer at a browser, on this machine, in the Development environment.
 
 Once a process has run configured it never offers setup again. When its settings go missing, or a settings
 file is there and cannot be read, every request including this endpoint is answered with `503` and

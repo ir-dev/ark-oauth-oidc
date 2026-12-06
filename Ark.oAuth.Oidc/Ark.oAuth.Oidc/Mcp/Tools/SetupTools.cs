@@ -8,13 +8,13 @@ using static Ark.oAuth.Oidc.ArkSetupMiddleware;
 namespace Ark.oAuth.Oidc.Mcp.Tools
 {
     /// <summary>
-    /// Setup, as tools: everything the wizard asks for, one section at a time, in any order, over
+    /// Setup, as tools: everything the Ark.WayMaker asks for, one section at a time, in any order, over
     /// as many conversations as it takes.
     ///
     /// The sections say who usually holds the answer, so an agent can go and ask, and every value
     /// is stored with where it came from. Nothing takes effect until <c>setup_complete</c>, which
     /// installs exactly the draft that <c>setup_review</c> last showed. The checks are the
-    /// wizard's own (<see cref="ArkSetupMiddleware"/>), so an agent cannot set up a server a person
+    /// Ark.WayMaker's own (<see cref="ArkSetupMiddleware"/>), so an agent cannot set up a server a person
     /// could not.
     /// </summary>
     internal sealed class SetupTools
@@ -114,6 +114,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
                     new Field("enable_device_flow", "boolean", "Device sign-in (RFC 8628).", "May devices without a browser sign in?", Default: "true"),
                     new Field("enable_pushed_authorization_requests", "boolean", "Pushed authorization requests (RFC 9126).", "Are pushed authorization requests allowed?", Default: "true"),
                     new Field("require_pushed_authorization_requests", "boolean", "Refuse authorization requests that were not pushed.", "Are pushed authorization requests mandatory?", Default: "false"),
+                    new Field("default_response_mode", "string", "The sign-in answer: how a finished sign-in travels back to an application when neither the application nor its registration says. query: in the callback URL, the standard default. form_post: in the body of a POST, for applications behind a web application firewall that refuses a query string linking to another site (a 403 at /signin-oidc, because every answer carries iss=https://…). It reaches applications that have a secret; each client can still be set on its own afterwards.", "Will the applications sit behind a web application firewall (ModSecurity, a hosting panel's firewall, a cloud WAF)? If so, sign-ins should be answered by form post.", Default: "query", Values: new[] { "query", "form_post" }),
                     new Field("enable_dynamic_registration", "boolean", "Dynamic client registration (RFC 7591), behind an access token. Needed for agents that register themselves.", "May applications and agents register themselves, with a token?", Default: "true"),
                     new Field("always_require_consent", "boolean", "Ask for consent even for first-party applications.", "Must people always be asked for consent?", Default: "false"),
                     new Field("enable_back_channel_logout", "boolean", "Tell applications when a session ends.", "Should applications be told when somebody signs out?", Default: "true"),
@@ -249,7 +250,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             Idempotent = idempotent, Destructive = destructive, OpenWorld = openWorld, Run = Guarded(run)
         };
 
-        /// <summary>The wizard's refusals, as a tool answers them: with the section they are about.</summary>
+        /// <summary>The Ark.WayMaker's refusals, as a tool answers them: with the section they are about.</summary>
         static Func<ArkMcpCall, Task<object>> Guarded(Func<ArkMcpCall, Task<object>> run) => async call =>
         {
             try
@@ -358,7 +359,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             return owed;
         }
 
-        /// <summary>The wizard's own rules, for one section.</summary>
+        /// <summary>The Ark.WayMaker's own rules, for one section.</summary>
         void CheckSection(ArkMcpCall call, string section)
         {
             var req = Request();
@@ -629,6 +630,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             email = req.Email is { Enabled: true } e ? $"{e.Smtp}:{e.Port ?? 587} as {e.From}" : "off",
             dynamic_registration = req.Protocol?.EnableDynamicRegistration ?? false,
             cors_origins = req.Protocol?.CorsOrigins ?? new List<string>(),
+            sign_in_answer = ArkResponseModes.ForServer(req.Protocol?.DefaultResponseMode) ?? ArkResponseModes.Query,
             machine_client = new
             {
                 client_id = ArkManagementAuth.MachineClientId(p.TenantId),
@@ -673,7 +675,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
                 discovery = done.Endpoints.Discovery,
                 console = $"{plan.AppRoot}/{plan.TenantId}/admin",
                 settings_file = done.SettingsFile,
-                // on the server: the wizard's Download JSON, signing key included. A path, never the content.
+                // on the server: the Ark.WayMaker's Download JSON, signing key included. A path, never the content.
                 keys_file = done.KeysFile,
                 attached_existing_database = plan.ExistingTenant,
                 administrator = new
@@ -709,7 +711,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             };
         }
 
-        // ---------------------------------------------------------------- the draft, as the wizard's request
+        // ---------------------------------------------------------------- the draft, as the Ark.WayMaker's request
 
         SetupRequest Request()
         {
@@ -724,7 +726,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             var server = Of<ServerSection>("server");
             if (string.IsNullOrWhiteSpace(server.TenantDisplay) && !string.IsNullOrWhiteSpace(organization.CompanyName))
                 server.TenantDisplay = $"{organization.CompanyName} Admin Console";
-            // As in the wizard, whose switch starts on. It is always behind an access token.
+            // As in the Ark.WayMaker, whose switch starts on. It is always behind an access token.
             var protocol = Of<ProtocolSection>("protocol");
             protocol.EnableDynamicRegistration ??= true;
 
@@ -829,7 +831,7 @@ namespace Ark.oAuth.Oidc.Mcp.Tools
             "admin_username" or "admin_password" => "administrator",
             "password_mode" or "default_password" => "users",
             "smtp" or "port" or "from" or "test_to" => "email",
-            "cors_origins" => "protocol",
+            "cors_origins" or "default_response_mode" => "protocol",
             "machine_client_secret" => "management",
             "host_logo" or "app_logo" => "branding",
             "website_url" or "terms_url" or "privacy_url" => "organization",

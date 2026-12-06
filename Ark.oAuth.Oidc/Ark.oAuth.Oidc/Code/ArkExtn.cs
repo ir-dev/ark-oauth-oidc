@@ -26,7 +26,7 @@ namespace Ark.oAuth.Oidc
             var names = foundationAssembly.GetManifestResourceNames();
             foreach (var name in names)
             {
-                // The setup wizard is served from the assembly by ArkSetupMiddleware, and its page
+                // The Ark.WayMaker is served from the assembly by ArkSetupMiddleware, and its page
                 // is a template: a loose copy under wwwroot would only be a broken duplicate.
                 if (name.StartsWith(assemblyName + ".wwwroot.setup.", StringComparison.Ordinal)) continue;
                 var ext = System.IO.Path.GetExtension(name);
@@ -97,8 +97,8 @@ namespace Ark.oAuth.Oidc
 
         public static void UseArkAuthData(this IApplicationBuilder builder)
         {
-            // The setup wizard goes in front of the bootstrap: with no tenant or no database
-            // configured there is nothing to bootstrap, and every request is the wizard's until
+            // The Ark.WayMaker goes in front of the bootstrap: with no tenant or no database
+            // configured there is nothing to bootstrap, and every request is the Ark.WayMaker's until
             // it has written the settings that change that. Configured, it passes everything on.
             builder.UseArkSetup();
 
@@ -155,7 +155,7 @@ namespace Ark.oAuth.Oidc
 
         /// <summary>
         /// Records that the database has been bootstrapped by someone other than the middleware
-        /// above — the setup wizard, which runs the same <see cref="BootstrapDatabaseAsync"/> with
+        /// above — the Ark.WayMaker, which runs the same <see cref="BootstrapDatabaseAsync"/> with
         /// the values it collected and must not have the first request after it do it again.
         /// </summary>
         /// <summary>Whether this process has bootstrapped the database: its schema is complete from here on.</summary>
@@ -164,19 +164,19 @@ namespace Ark.oAuth.Oidc
         internal static void MarkDataInitialized()
         {
             Interlocked.Exchange(ref _dataInitialized, 1);
-            // The wizard may have looked at other databases on the way here; nothing read from
+            // The Ark.WayMaker may have looked at other databases on the way here; nothing read from
             // one of them may answer for the one it settled on.
             Protocol.ArkIdpCache.Reset();
         }
 
         /// <summary>
         /// Creates or updates the schema, seeds an empty database and runs the reconciliations.
-        /// Once per process, from <see cref="UseArkAuthData"/> or from the setup wizard.
+        /// Once per process, from <see cref="UseArkAuthData"/> or from the Ark.WayMaker.
         /// </summary>
         /// <param name="services">A scope's provider: the data context and its services are scoped.</param>
         /// <param name="http">The current request, for the public address when <c>BaseUrl</c> is unset.</param>
         /// <param name="seed">
-        /// What the setup wizard collected that configuration does not carry: the administrator's
+        /// What the Ark.WayMaker collected that configuration does not carry: the administrator's
         /// password, a signing key, a machine secret. Only consulted when the database is seeded.
         /// </param>
         internal static async Task BootstrapDatabaseAsync(IServiceProvider services, HttpContext? http, ArkSeedOverrides? seed = null)
@@ -258,19 +258,19 @@ namespace Ark.oAuth.Oidc
         /// knows, never refetches, and fails every signature — the host's own console first.
         /// </param>
         /// <param name="seed">
-        /// Values from the setup wizard that take precedence over configuration. Null for a
-        /// configuration-driven install, which is everything that existed before the wizard.
+        /// Values from the Ark.WayMaker that take precedence over configuration. Null for a
+        /// configuration-driven install, which is everything that existed before the Ark.WayMaker.
         /// </param>
         internal static async Task SeedDatabase(IServiceProvider services, ArkAuthServerConfig ser, HttpContext? http, bool thumbprintKid = false, ArkSeedOverrides? seed = null)
         {
             var dbContext = services.GetRequiredService<ArkDataContext>();
             // A reset (thumbprintKid, no seed) is an operator asking to start over, and is told which
-            // password that leaves. Anything else that finds a wizard's server empty was not asked for.
-            var setUpByWizard = seed == null && !thumbprintKid
+            // password that leaves. Anything else that finds an Ark.WayMaker's server empty was not asked for.
+            var setUpByWayMaker = seed == null && !thumbprintKid
                 && services.GetRequiredService<IConfiguration>().GetSection("ark_setup").Exists();
-            var admin = ResolveAdminUser(ser, seed?.AdminPassword, allowDefaultPw: !setUpByWizard);
+            var admin = ResolveAdminUser(ser, seed?.AdminPassword, allowDefaultPw: !setUpByWayMaker);
             var util = services.GetRequiredService<ArkUtil>();
-            // Signing keys are generated here, in this process, unless the wizard brought one —
+            // Signing keys are generated here, in this process, unless the Ark.WayMaker brought one —
             // generated there with the same call, or imported. They used to be fetched from an
             // external HTTPS service, which put the tenant's private key on the wire and on
             // someone else's machine.
@@ -356,7 +356,7 @@ namespace Ark.oAuth.Oidc
             };
             dbContext.clients.Add(cll);
             var machine = BuildMachineClient(ser.TenantId, domain);
-            // The wizard's generated secret goes straight into the database as a hash. It is
+            // The Ark.WayMaker's generated secret goes straight into the database as a hash. It is
             // shown to the operator once and never written to the settings file.
             if (!string.IsNullOrWhiteSpace(seed?.MachineClientSecret))
                 machine.client_secret_hash = Protocol.ArkCrypto.HashSecret(seed!.MachineClientSecret!);
@@ -501,11 +501,11 @@ namespace Ark.oAuth.Oidc
         /// </summary>
         /// <param name="ser">The <c>ark_oauth_server</c> section.</param>
         /// <param name="password">
-        /// A password from the setup wizard, which wins over anything in configuration: setup adds it
+        /// A password from the Ark.WayMaker, which wins over anything in configuration: setup adds it
         /// to <c>settings.json</c> only after the database has been seeded with it.
         /// </param>
         /// <param name="allowDefaultPw">
-        /// Whether <c>DefaultPw</c> will do. Not on a server the wizard set up: it collected a password
+        /// Whether <c>DefaultPw</c> will do. Not on a server the Ark.WayMaker set up: it collected a password
         /// for the administrator and this one for everybody new, so an install cut short, or a second
         /// instance that read the settings first, gave the administrator the one everybody is told.
         /// </param>
@@ -519,7 +519,7 @@ namespace Ark.oAuth.Oidc
 
             if (string.IsNullOrWhiteSpace(password) && !allowDefaultPw)
                 throw new ApplicationException(
-                    $"this server was set up by the wizard, its database holds no tenant, and no password is configured for the administrator account '{username}', " +
+                    $"this server was set up by the Ark.WayMaker, its database holds no tenant, and no password is configured for the administrator account '{username}', " +
                     "so the database cannot be seeded. Restore the database, or set 'ark_oauth_server:AdminUser:Password' " +
                     "(ark_oauth_server__AdminUser__Password) to start with an empty one. 'ark_oauth_server:DefaultPw' is not used for the administrator here.");
             if (string.IsNullOrWhiteSpace(password))
@@ -837,7 +837,7 @@ namespace Ark.oAuth.Oidc
             // the management API answers only to the operator — see ArkManagementAuth
             services.AddArkManagementAuth();
 
-            // The onboarding agent: the setup wizard's other way in, a conversation. It has work only
+            // The onboarding agent: the Ark.WayMaker's other way in, a conversation. It has work only
             // while the server is unconfigured; on one that is set up nothing of it is built (AgentGate).
             Ark.Agents.TenantOnboarding.ArkOnboardingAgentExtensions.AddBuiltIn(services);
 

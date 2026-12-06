@@ -223,7 +223,7 @@
       <div class="card">
         <h3>Manual review and live tests</h3>
         <ul>
-          <li>Code review of the authorization, token, PAR, device, registration, introspection, revocation, logout and userinfo endpoints; the management API, admin console and setup wizard; and all four client libraries.</li>
+          <li>Code review of the authorization, token, PAR, device, registration, introspection, revocation, logout and userinfo endpoints; the management API, admin console and Ark.WayMaker; and all four client libraries.</li>
           <li>Live attacks against three scratch providers (two configured hosts and one zero-config QuickStart), all running in Production mode.</li>
           <li>After the fixes: 46 live checks pass, covering both refused attacks and unchanged legitimate flows. The client suites pass too: Python 132, Node 135, browser 115.</li>
         </ul>
@@ -258,7 +258,7 @@
           <tr><td class="id">ARK-15</td><td><span class="sev med">Medium</span></td><td>Python client</td><td><a href="#ark-15">Flask session cookie not <code>Secure</code> by default</a></td><td><span class="st fixed">Fixed</span></td></tr>
           <tr><td class="id">ARK-16</td><td><span class="sev med">Medium</span></td><td>PAR · storage</td><td><a href="#ark-16">Unbounded pushed requests; expired state never purged</a></td><td><span class="st fixed">Fixed</span></td></tr>
           <tr><td class="id">ARK-17</td><td><span class="sev med">Medium</span></td><td>.NET client</td><td><a href="#ark-17">User identity read from browser-supplied legacy cookies</a></td><td><span class="st fixed">Fixed</span></td></tr>
-          <tr><td class="id">ARK-18</td><td><span class="sev med">Medium</span></td><td>Setup wizard</td><td><a href="#ark-18">Setup code skipped for proxied or rebound requests</a></td><td><span class="st fixed">Fixed</span></td></tr>
+          <tr><td class="id">ARK-18</td><td><span class="sev med">Medium</span></td><td>Ark.WayMaker</td><td><a href="#ark-18">Setup code skipped for proxied or rebound requests</a></td><td><span class="st fixed">Fixed</span></td></tr>
           <tr><td class="id">ARK-19</td><td><span class="sev low">Low</span></td><td>Hardening</td><td><a href="#ark-19">Five smaller hardening fixes</a></td><td><span class="st fixed">Fixed</span></td></tr>
           <tr><td class="id">O1</td><td><span class="sev high">High</span></td><td>Deployment</td><td><a href="#ark-o1">Provisioned accounts share an initial password</a></td><td><span class="st open">Open</span></td></tr>
           <tr><td class="id">O2</td><td><span class="sev med">Medium</span></td><td>Availability</td><td><a href="#ark-o2">No built-in rate limiting</a></td><td><span class="st open">Open</span></td></tr>
@@ -425,7 +425,7 @@
     <article class="card finding" id="ark-18">
       <header><span class="fid">ARK-18</span><span class="sev med">Medium</span><span class="st fixed">Fixed</span><h3>Setup code skipped for proxied or rebound requests</h3></header>
       <dl>
-        <dt>Impact</dt><dd>On an unconfigured provider, the setup wizard skipped its one-time code for loopback connections. A same-host proxy that adds no forwarding header, or a DNS-rebinding page, could therefore complete setup and become the operator.</dd>
+        <dt>Impact</dt><dd>On an unconfigured provider, the Ark.WayMaker skipped its one-time code for loopback connections. A same-host proxy that adds no forwarding header, or a DNS-rebinding page, could therefore complete setup and become the operator.</dd>
         <dt>Fix</dt><dd>The no-code path also requires the request to be addressed to <code>localhost</code> or a loopback address.</dd>
       </dl>
     </article>

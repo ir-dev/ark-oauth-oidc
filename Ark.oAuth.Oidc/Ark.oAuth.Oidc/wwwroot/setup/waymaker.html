@@ -6,18 +6,18 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>Set up Ark IdP</title>
     <link rel="icon" type="image/png" href="{{BASE}}/assets/ark-shield.png" />
-    <link rel="stylesheet" href="{{BASE}}/assets/wizard.css" />
+    <link rel="stylesheet" href="{{BASE}}/assets/waymaker.css" />
     <link rel="stylesheet" href="{{BASE}}/assets/ark-theme.css" />
     <!-- Not deferred: applies the saved theme and text size before the first paint. -->
     <script src="{{BASE}}/assets/ark-theme.js"></script>
-    <script src="{{BASE}}/assets/wizard.js" defer></script>
+    <script src="{{BASE}}/assets/waymaker.js" defer></script>
 </head>
 <body data-base="{{BASE}}">
     <header class="top">
         <img src="{{BASE}}/assets/ark-shield.png" alt="" class="top-logo" width="36" height="36" />
         <div class="top-title">
             <strong>Ark Identity Provider</strong>
-            <span>First-run setup</span>
+            <span>Ark.WayMaker · first-run setup</span>
         </div>
         <span class="top-version">v{{VERSION}}</span>
         <div data-ark-appearance></div>
@@ -29,7 +29,7 @@
         </nav>
 
         <main class="panel">
-            <form id="wizard" novalidate autocomplete="off">
+            <form id="waymaker" novalidate autocomplete="off">
 
                 <!-- ============================================================ welcome -->
                 <section class="step" data-step="welcome" data-title="Welcome">
@@ -537,6 +537,15 @@
                             <input name="lockout_minutes" type="number" min="1" placeholder="15" />
                         </label>
                     </div>
+
+                    <label class="field">
+                        <span>Sign-in answer</span>
+                        <select name="default_response_mode">
+                            <option value="query">In the address, as a query string (the standard default)</option>
+                            <option value="form_post">As a form post, in the body of a POST</option>
+                        </select>
+                        <small>How a finished sign-in travels back to an application, when neither the application nor its registration says. Every answer carries <code>iss=https://…</code>, this server's address, and a web application firewall in front of an application can take that for an attack: people then land on a <b>403</b> at <code>/signin-oidc</code> straight after signing in. Choose the form post if your applications sit behind such a firewall. It reaches applications that have a secret, and each one can still be set on its own in the console (its Sign-in answer).</small>
+                    </label>
 
                     <label class="field">
                         <span>Browser origins allowed to call the token endpoint (CORS)</span>

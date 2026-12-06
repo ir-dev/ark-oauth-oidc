@@ -128,7 +128,7 @@ namespace Ark.oAuth.Oidc
             catch (Exception ex)
             {
                 // Never fatal, as it never was: a trace that cannot be written must not take the
-                // server down. Before the setup wizard has run there is no database to write to.
+                // server down. Before the Ark.WayMaker has run there is no database to write to.
                 var lost = await WriteSinglyAsync(batch);
                 _log.LogWarning(ex, "Ark IdP could not write {Count} of {Total} audit rows.", lost, batch.Count);
             }

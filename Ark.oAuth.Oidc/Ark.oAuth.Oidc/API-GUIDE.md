@@ -14,11 +14,11 @@ configuration) and by *calling* its HTTP endpoints (protocol + management APIs).
 
 | Signature | Purpose | Order |
 |---|---|---|
-| `WebApplicationBuilder WebApplicationBuilder.AddArkIdp(Action<ArkIdpOptions>? configure = null)` | Zero-config entry point: attaches the setup wizard's `settings.json` as configuration, calls `AddArkOidcServer`, and (unless `ConsoleSignIn = false`) registers the console's sign-in: cookie `ArkIdpConsole` + OIDC `ArkIdpConsoleOidc` against this same server as `{TenantId}_client`, metadata and keys read in-process. | on the builder |
+| `WebApplicationBuilder WebApplicationBuilder.AddArkIdp(Action<ArkIdpOptions>? configure = null)` | Zero-config entry point: attaches the Ark.WayMaker's `settings.json` as configuration, calls `AddArkOidcServer`, and (unless `ConsoleSignIn = false`) registers the console's sign-in: cookie `ArkIdpConsole` + OIDC `ArkIdpConsoleOidc` against this same server as `{TenantId}_client`, metadata and keys read in-process. | on the builder |
 | `WebApplication WebApplication.UseArkIdp()` | The whole pipeline: `UseStaticFiles`, `UseRouting`, `UseArkOidcCors`, `UseArkAuthData`, `UseAuthentication`, `UseAuthorization`, `MapControllers`, plus `/` → sign in, then the landing page (`MapRootToConsole`), `/ark-idp/signin?returnUrl=` (a local path; without one, the landing page), `/ark-idp/signout`, `/ark-idp/auth-error`. A sign-in started on the way to a page returns to that page; one started at `/` lands on `Admin:LandingUrl`. | where `UseRouting` would go |
-| `IApplicationBuilder IApplicationBuilder.UseArkSetup()` | The setup wizard and its gate. Called by `UseArkAuthData`; idempotent. | after `UseRouting`, before authentication |
+| `IApplicationBuilder IApplicationBuilder.UseArkSetup()` | The Ark.WayMaker and its gate. Called by `UseArkAuthData`; idempotent. | after `UseRouting`, before authentication |
 | `void IServiceCollection.AddArkOidcServer(IWebHostEnvironment environment)` | Register the DbContext, protocol services, CORS configurator, controllers/views, antiforgery. Unpacks embedded assets to the content root in Development. | in `ConfigureServices` |
-| `void IApplicationBuilder.UseArkAuthData()` | Setup wizard while unconfigured (see below), then the one-time DB bootstrap: create + seed on first run, apply pending schema scripts, reconcile the admin/machine clients and scope catalogue. Latched (runs once per process). | after `UseRouting` |
+| `void IApplicationBuilder.UseArkAuthData()` | Ark.WayMaker while unconfigured (see below), then the one-time DB bootstrap: create + seed on first run, apply pending schema scripts, reconcile the admin/machine clients and scope catalogue. Latched (runs once per process). | after `UseRouting` |
 | `void IApplicationBuilder.UseArkOidcCors()` | Enables the CORS middleware for endpoints marked `[EnableCors(ArkCors.PolicyName)]`. | after `UseRouting`, **before** `UseAuthorization` |
 | `IServiceCollection IServiceCollection.AddArkWebhooks()` | **Opt-in** webhook subsystem (namespace `Ark.oAuth.Oidc.Webhooks`): the console's Webhooks page, the API below, and three hosted services (registry, ingestor, dispatcher). Without it nothing of the module runs and its routes answer 404. Idempotent. See [WEBHOOKS.md](WEBHOOKS.md). | in `ConfigureServices`, any order relative to `AddArkOidcServer` / `AddArkIdp` |
 
@@ -36,7 +36,7 @@ app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
 ```
 
 
-## Setup wizard (`/ark-idp/setup`)
+## Ark.WayMaker (`/ark-idp/setup`)
 
 Active while `ark_oauth_server:TenantId` or `ConnectionStrings:ArkAuthConnection` is empty and
 `ark_oauth_server:Setup:Enabled` is not `false`. Served by middleware (`ArkSetupMiddleware`, in
@@ -46,7 +46,7 @@ Active while `ark_oauth_server:TenantId` or `ConnectionStrings:ArkAuthConnection
 |---|---|---|
 | any browser GET (`Accept: text/html`) | 302 → `/ark-idp/setup` | normal |
 | any other request | 503 `{ "error": "setup_required", "msg": … }` | normal |
-| `GET /ark-idp/setup` | the wizard page | 302 → `/` |
+| `GET /ark-idp/setup` | the Ark.WayMaker page | 302 → `/` |
 | `GET /ark-idp/setup/api/state` | environment, defaults, whether a setup code is needed | 404 |
 | `POST /ark-idp/setup/api/verify-code` | `{ code }` → 200 / 403 | 404 |
 | `POST /ark-idp/setup/api/code` | `{ key }` (the `Setup:AccessKey`) → `{ code }`; 403 `invalid_setup_key` after about a second; 429 `slow_down` past 20 waiting; 404 `setup_link_disabled` with no usable key. Needs no setup code: this is how the setup link gets one | 404 |
@@ -70,7 +70,7 @@ Admin{SignOutUrl,LandingUrl?}, Oidc{…}, EmailConfig{…}, Watch{Enabled,Endpoi
 (only when the optional `watch.enabled` step was filled in; a public `arkw_pk_` key is refused), ShowPoweredBy` (from `branding.show_powered_by`, default
 `true`; `LandingUrl` from `server.landing_url`, written only when it is not the public URL itself, as a
 path when it is on this server). Not written: the admin password, the signing key, the machine secret (database only, hashed
-where secret); the wizard's last screen offers them once, as a JSON or `.xlsx` download built in the
+where secret); the Ark.WayMaker's last screen offers them once, as a JSON or `.xlsx` download built in the
 browser. The file is a configuration source between
 appsettings and user secrets / environment / command line. An existing Ark database is attached,
 not seeded (tenant id must match; no key/client/account created).
@@ -148,6 +148,7 @@ The same table continues (`ark_oauth_server:Oidc`):
 |---|---|---|
 | `EnablePushedAuthorizationRequests` | `true` | RFC 9126 `/par`. |
 | `RequirePushedAuthorizationRequests` | `false` | Refuse plain `/authorize` not via PAR. |
+| `DefaultResponseMode` | `""` | How a sign-in is answered when neither the request nor the client's registration says: `""`/`query`, or `form_post` (applications behind a firewall that refuses `iss=https://…` in a query string). Asked by the Ark.WayMaker (Protocol & security, Sign-in answer). Reaches clients with a secret or a key at an http(s) redirect URI; refuses nothing. |
 | `DeviceCodeLifetimeSeconds` | `600` | |
 | `DevicePollIntervalSeconds` | `5` | |
 | `ParLifetimeSeconds` | `90` | |
@@ -299,7 +300,7 @@ Configuration, all optional (`ark_oauth_server:Management`):
 | Tenants | `v1/tenant/list`, `v1/tenant/upsert` |
 | Clients | `v1/client/list`, `v1/client/upsert`, `v1/client/delete`, `v1/client/secret/reset` |
 | Audit trail | `GET v1/watch/status` → `{ enabled, reason, source, endpoint, application, environment, spool, protocol_trace, logged, sent, spooled, replayed, rejected, dropped, send_failures, breaker, health }` (never the key; `source` is `console`, `configuration` or `none`) |
-| Audit trail destination | `GET v1/watch/settings` → `{ allow_console_changes, source, console: { updated_at, updated_by, settings } \| null, configuration \| null, defaults, refresh_seconds, instance, status }`, each settings object `{ enabled, endpoint, application, environment, include_protocol_trace, key }` with `key` a hint (`arkw_sk_…9f2c`); `POST v1/watch/test` `{ endpoint, api_key?, application?, environment? }` → `{ data: { ok }, msg }`; `POST v1/watch/settings` `{ enabled, endpoint, api_key?, application?, environment?, include_protocol_trace?, skip_test? }` (tests first: 422 `test_failed` with `data.can_skip`; `enabled: false` keeps the destination and ignores the rest); `POST v1/watch/settings/remove` `{}` → configuration applies again. A blank `api_key` keeps the key in use only for the same scheme, host and port, else 400 `watch_key_required`. Validation errors are the wizard's codes with `field`. Every change is recorded (`audit_trail.update` / `.disable` / `.revert`) in the old trail, the new one and `audit_trace`. 403 `console_changes_off` when `Watch:AllowConsoleChanges` is false |
+| Audit trail destination | `GET v1/watch/settings` → `{ allow_console_changes, source, console: { updated_at, updated_by, settings } \| null, configuration \| null, defaults, refresh_seconds, instance, status }`, each settings object `{ enabled, endpoint, application, environment, include_protocol_trace, key }` with `key` a hint (`arkw_sk_…9f2c`); `POST v1/watch/test` `{ endpoint, api_key?, application?, environment? }` → `{ data: { ok }, msg }`; `POST v1/watch/settings` `{ enabled, endpoint, api_key?, application?, environment?, include_protocol_trace?, skip_test? }` (tests first: 422 `test_failed` with `data.can_skip`; `enabled: false` keeps the destination and ignores the rest); `POST v1/watch/settings/remove` `{}` → configuration applies again. A blank `api_key` keeps the key in use only for the same scheme, host and port, else 400 `watch_key_required`. Validation errors are the Ark.WayMaker's codes with `field`. Every change is recorded (`audit_trail.update` / `.disable` / `.revert`) in the old trail, the new one and `audit_trace`. 403 `console_changes_off` when `Watch:AllowConsoleChanges` is false |
 | MCP endpoints | `GET v1/mcp/endpoints` → `{ levels: { host, tenant, client }, endpoints: [{ level, name, tenant_id, client_id, is_active, url, server_card, config, resource_metadata }] }`; `404` while MCP is off |
 | Claims | `v1/claim/list`, `v1/claim/upsert`, `v1/claim/delete` |
 | Scopes | `v1/scope/list`, `v1/scope/upsert`, `v1/scope/delete` |

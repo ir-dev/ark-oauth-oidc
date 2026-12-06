@@ -2345,7 +2345,7 @@
      * page through textContent only. No response carries a key, only a hint such as arkw_sk_…9f2c.
      */
     var auditData = null;
-    // The wizard's field names, which the server's refusals use, to this page's inputs.
+    // The Ark.WayMaker's field names, which the server's refusals use, to this page's inputs.
     var AUDIT_FIELDS = {
         watch_endpoint: "au-endpoint", watch_api_key: "au-key",
         watch_application: "au-application", watch_environment: "au-environment"

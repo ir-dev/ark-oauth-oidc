@@ -20,6 +20,10 @@ Samples/Idp-Server/Ark.oAuth.Oidc.Host/wwwroot/css/ark-theme.css
 Samples/Idp-Server/Ark.oAuth.Oidc.Host/wwwroot/js/ark-theme.js
 Samples/Idp-Server/Ark.oAuth.Oidc.Host/wwwroot/css/ark-webhooks.css
 Samples/Idp-Server/Ark.oAuth.Oidc.Host/wwwroot/js/ark-webhooks.js
+# Ark Support (console Support page + its lexicon), unpacked the same way.
+Samples/Idp-Server/Ark.oAuth.Oidc.Host/wwwroot/css/ark-support.css
+Samples/Idp-Server/Ark.oAuth.Oidc.Host/wwwroot/js/ark-support.js
+Samples/Idp-Server/Ark.oAuth.Oidc.Host/ark-support-lexicon.json
 
 # User-specific files
 *.rsuser

@@ -34,7 +34,9 @@ namespace Ark.oAuth.Oidc.Support
         /// <param name="people">How many accounts have access to it.</param>
         /// <param name="siblings">The tenant's clients, for the agent caller list.</param>
         /// <param name="serverHost">This server's public host, to tell an application on another one.</param>
-        public static List<Finding> CheckClient(ArkClient client, int people, IReadOnlyCollection<ArkClient> siblings, string? serverHost)
+        /// <param name="serverDefaultMode">The server's default response mode (<c>Oidc:DefaultResponseMode</c>).</param>
+        public static List<Finding> CheckClient(ArkClient client, int people, IReadOnlyCollection<ArkClient> siblings, string? serverHost,
+            string? serverDefaultMode = null)
         {
             var found = ArkMcpOps.Inspect(client, people, siblings)
                 .Select(f => new Finding(f.Severity, f.Code, f.Message, Known(Skills.GetValueOrDefault(f.Code))))
@@ -48,6 +50,14 @@ namespace Ark.oAuth.Oidc.Support
                 found.Add(new Finding("info", "response_mode_registered",
                     $"'{about}' is registered for response_mode {registered}: a sign-in that names no mode is answered so, and one that names another is refused.",
                     Known("response-mode-not-allowed-for-client")));
+            }
+            else if (interactive && ArkResponseModes.ServerDefault(serverDefaultMode, client,
+                         client.EffectiveRedirectUris.FirstOrDefault(u => u.StartsWith("http", StringComparison.OrdinalIgnoreCase))) is { } byDefault)
+            {
+                found.Add(new Finding("info", "response_mode_server_default",
+                    $"'{about}' names no response mode of its own, so a sign-in that names none is answered by {byDefault}, this server's default. " +
+                    "One that names a mode gets that mode. An application that cannot read a form post needs Query string as its own Sign-in answer.",
+                    null));
             }
             else if (interactive && client.application_type != "native")
             {

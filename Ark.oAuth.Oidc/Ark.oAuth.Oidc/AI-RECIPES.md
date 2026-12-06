@@ -25,7 +25,7 @@ dotnet new mvc -n MyIdp && cd MyIdp
 dotnet add package Ark.oAuth.Oidc
 # Zero-config alternative, preferred for a new IdP with a person at the keyboard:
 #   Program.cs = builder.AddArkIdp(); var app = builder.Build(); app.UseArkIdp(); app.Run();
-#   dotnet run, open the app, finish the wizard at /ark-idp/setup. Skip everything below.
+#   dotnet run, open the app, finish the Ark.WayMaker at /ark-idp/setup. Skip everything below.
 #   On a hosted server (Docker, App Service, Container Apps, Elastic Beanstalk), do Recipe 14 before the first start.
 # The configured route, for pipelines:
 dotnet add package Ark.oAuth.Client
@@ -353,12 +353,12 @@ public async Task SignOutAll()
 
 ---
 
-## Recipe 14 — Run the setup wizard on a hosted server (Docker, Azure App Service, Azure Container Apps, AWS Elastic Beanstalk)
+## Recipe 14 — Run the Ark.WayMaker on a hosted server (Docker, Azure App Service, Azure Container Apps, AWS Elastic Beanstalk)
 
-> **PROMPT:** "The zero-config IdP runs as a container on Azure App Service. Make the wizard's
+> **PROMPT:** "The zero-config IdP runs as a container on Azure App Service. Make the Ark.WayMaker's
 > settings survive restarts, and tell me where to find the setup code."
 
-The wizard asks for a setup code everywhere but on a Development server at unproxied loopback, so in a
+The Ark.WayMaker asks for a setup code everywhere but on a Development server at unproxied loopback, so in a
 container it **always** asks. And its directory (`Setup:DataPath`) is the server's configuration, so it must
 outlive the container.
 
@@ -370,13 +370,13 @@ az webapp config appsettings set -g <rg> -n <app> --slot <slot> --settings \
   ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
 ```
 
-**2a. Easiest: the setup link**, when the person running the wizard cannot read the log:
+**2a. Easiest: the setup link**, when the person running the Ark.WayMaker cannot read the log:
 ```bash
 az webapp config appsettings set -g <rg> -n <app> --slot <slot> --settings \
   ark_oauth_server__Setup__AccessKey="$(openssl rand -hex 16)"
 # then send: https://<public address>/ark-idp/setup#key=<that value>
 ```
-The wizard trades the key for the code (`POST /ark-idp/setup/api/code`) and continues. With a key the code
+The Ark.WayMaker trades the key for the code (`POST /ark-idp/setup/api/code`) and continues. With a key the code
 is derived from it, so it is the same on every instance and restart. The key is after `#`, so it never reaches a
 request log. Once setup is finished the link answers 404; remove the setting then. 16 characters minimum: a
 shorter key is ignored, with `fail: Ark.oAuth.Oidc.Setup` in the log. The same setting works on every host
@@ -393,12 +393,12 @@ If it has scrolled past, `az webapp restart -g <rg> -n <app> --slot <slot>` prin
 same code, since `DataPath` now persists), or read it in **Advanced Tools** (Kudu) → **Bash** →
 `cat /home/data/ark-idp/setup-code.txt`. Portal → the slot → **Log stream** shows the same log.
 
-**3. Run the wizard** at the slot's `https://` address + `/ark-idp/setup`, with the slot at one
+**3. Run the Ark.WayMaker** at the slot's `https://` address + `/ark-idp/setup`, with the slot at one
 instance. Enter the `https://` address users will use as the public URL.
 
 - **Why `/home`:** it is the only path App Service keeps. Everything else in the container is
   replaced on every restart and redeploy; with the default `DataPath` (`/app/ark-idp-data`)
-  `settings.json` is lost and the wizard comes back. The .NET 8+ images' non-root user may not be
+  `settings.json` is lost and the Ark.WayMaker comes back. The .NET 8+ images' non-root user may not be
   able to write `/app` at all (`cannot_write`).
 - **Why the forwarded-headers switch:** TLS ends at App Service's front end. Without it the app sees
   `http`, pre-fills an `http://` public URL, and the console sends an `http://` callback that fails
@@ -410,7 +410,7 @@ instance. Enter the `https://` address users will use as the public URL.
   not reliable; use PostgreSQL or MySQL (`Provider`, Recipe 11).
 - **Pipeline instead:** set `ark_oauth_server__TenantId`, `ark_oauth_server__BaseUrl`,
   `ConnectionStrings__ArkAuthConnection` and `ark_oauth_server__AdminUser__Password` as slot app
-  settings (Key Vault references for secrets). The server is then configured, the wizard never runs,
+  settings (Key Vault references for secrets). The server is then configured, the Ark.WayMaker never runs,
   and neither the code nor `DataPath` matters. The forwarded-headers setting still applies.
 - **Plain Docker:** the same rules. Mount a volume the container's user can write, set
   `ark_oauth_server__Setup__DataPath` to it, and read the code with
@@ -442,4 +442,4 @@ instance. Enter the `https://` address users will use as the public URL.
 - **Mistake:** `paths(scalars)` in that `jq` line. It skips `false` values, so a switched-off option
   such as `ShowPoweredBy` silently returns to its default.
 
-Step-by-step for each host: README → *Running the wizard on a hosted server*.
+Step-by-step for each host: README → *Running the Ark.WayMaker on a hosted server*.

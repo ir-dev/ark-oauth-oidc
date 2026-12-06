@@ -156,8 +156,8 @@
         else if (agent.guided) { $("model-chip").textContent = "Guided mode"; $("model-chip").hidden = false; }
         var lead = s.me && s.me.role === "lead";
         // The form is the lead's alternative. A colleague with a link has no business there.
-        if (agent.wizard && s.phase !== "installed" && (lead || s.needs === "unlock" && !expired)) { $("wizard-link").href = agent.wizard; $("wizard-link").hidden = false; }
-        else $("wizard-link").hidden = true;
+        if (agent.waymaker && s.phase !== "installed" && (lead || s.needs === "unlock" && !expired)) { $("waymaker-link").href = agent.waymaker; $("waymaker-link").hidden = false; }
+        else $("waymaker-link").hidden = true;
 
         var mode = s.phase === "not_needed" || s.phase === "starting" || s.needs ? "gate"
             : s.phase === "installed" ? (lead && s.handover ? "handover" : "gate") : "work";
@@ -405,6 +405,7 @@
         row("Automation", p.machine_client.client_id + ", secret " + p.machine_client.secret);
         row("Audit trail", p.audit_trail);
         if (p.cors_origins && p.cors_origins.length) row("Browser apps", p.cors_origins.join(", "));
+        if (p.sign_in_answer === "form_post") row("Sign-in answer", "Form post, for applications that have a secret");
 
         var agree = h("input", { type: "checkbox", id: "agree-" + w.review_id });
         var go = h("button", { class: "primary", type: "button", disabled: true, text: "Install “" + p.tenant_id + "”" });

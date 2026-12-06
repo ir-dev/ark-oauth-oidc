@@ -256,6 +256,8 @@ namespace Ark.oAuth.Oidc.Controllers
             ViewBag.PackageVersion = PackageVersion;
             // ...and whether the audit trail is being sent anywhere, and how that is going.
             ViewBag.AuditTrail = (HttpContext.RequestServices.GetService(typeof(ArkWatchAudit)) as ArkWatchAudit)?.Status();
+            // What a client left to "the application decides" gets on this server (the Ark.WayMaker's Sign-in answer).
+            ViewBag.DefaultResponseMode = ArkResponseModes.ForServer(ser.Oidc?.DefaultResponseMode) ?? "";
             ViewBag.UserPasswordMode = ser.EffectiveUserPasswordMode switch
             {
                 ArkUserPasswordMode.AdminManaged => "admin_managed",

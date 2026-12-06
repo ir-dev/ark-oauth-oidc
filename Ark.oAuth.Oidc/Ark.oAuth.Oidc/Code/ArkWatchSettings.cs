@@ -245,7 +245,7 @@ namespace Ark.oAuth.Oidc
         /// <summary>
         /// The value to store for <paramref name="request"/>, and for a destination that is on, the
         /// checked plan to test it with. Throws <see cref="ArkSetupMiddleware.SetupException"/> for
-        /// what the wizard would refuse, with the same codes and messages.
+        /// what the Ark.WayMaker would refuse, with the same codes and messages.
         /// </summary>
         internal static (ArkWatchStoredValue Value, ArkSetupMiddleware.WatchPlan? Plan) Prepare(
             ArkWatchSettingsRequest request, ArkWatchStored? stored, ArkWatchConfig? configured, string defaultEnvironment)

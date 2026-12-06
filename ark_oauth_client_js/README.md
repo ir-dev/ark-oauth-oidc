@@ -58,7 +58,7 @@ Clients, or the provisioning API):
 Then two things on the server that cost real time when they are missed:
 
 1. **CORS.** The app redeems its code from the browser, so the provider must list the app's origin
-   in `ark_oauth_server:Oidc:CorsOrigins` (the setup wizard's Protocol step), e.g.
+   in `ark_oauth_server:Oidc:CorsOrigins` (the Ark.WayMaker's Protocol step), e.g.
    `"CorsOrigins": ["https://your.app"]`. Without it every token request dies in the browser as
    `Failed to fetch`. [`checkSetup()`](#checking-the-setup) tells you if it is missing.
 2. **Map the user to the client.** Ark maps users to clients explicitly; with no mapping the sign-in

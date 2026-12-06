@@ -192,14 +192,19 @@ namespace Ark.oAuth.Oidc.Endpoints
             // --- from here on, errors go back to the client ---
             var state = p.GetValueOrDefault("state");
             // The mode the request names; failing that the one the client is registered for
-            // (console: Sign-in answer); failing that the default of the code flow, query.
+            // (console: Sign-in answer); failing that this server's default, where the operator
+            // set one and the application can read it (Oidc:DefaultResponseMode); failing that
+            // the default of the code flow, query. Only a registration refuses anything.
             var requestedMode = p.GetValueOrDefault("response_mode");
             var registeredMode = ArkResponseModes.Registered(client);
-            var responseMode = string.IsNullOrEmpty(requestedMode) ? registeredMode ?? ArkResponseModes.Query : requestedMode;
+            var unnamedMode = registeredMode
+                ?? ArkResponseModes.ServerDefault(Options.DefaultResponseMode, client, redirectUri)
+                ?? ArkResponseModes.Query;
+            var responseMode = string.IsNullOrEmpty(requestedMode) ? unnamedMode : requestedMode;
             if (!ArkResponseModes.IsKnown(responseMode))
             {
                 await _grants.MarkParConsumedAsync(requestUri!);
-                return Fail(redirectUri!, registeredMode ?? ArkResponseModes.Query, OAuthErrorCodes.InvalidRequest, "unsupported response_mode.", state, ep);
+                return Fail(redirectUri!, unnamedMode, OAuthErrorCodes.InvalidRequest, "unsupported response_mode.", state, ep);
             }
             if (registeredMode != null && responseMode != registeredMode)
             {

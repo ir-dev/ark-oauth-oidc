@@ -32,13 +32,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The page is served from the assembly, as the setup wizard's is: nothing to copy into a host. -->
+    <!-- The page is served from the assembly, as the Ark.WayMaker's is: nothing to copy into a host. -->
     <EmbeddedResource Include="wwwroot\**\*" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Ark.Agents.TenantOnboarding.Checks" />
-    <!-- Registers the agent, places its page beside the setup wizard, and reads its status. They ship together. -->
+    <!-- Registers the agent, places its page beside the Ark.WayMaker, and reads its status. They ship together. -->
     <InternalsVisibleTo Include="Ark.oAuth.Oidc" />
   </ItemGroup>
 

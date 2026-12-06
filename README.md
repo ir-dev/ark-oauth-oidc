@@ -44,7 +44,7 @@
 
 A self-contained **OAuth 2.1 / OpenID Connect identity provider** for ASP.NET Core, plus **client
 libraries for .NET, Python and Node** that are ports of each other. Multi-tenant; runs on SQLite, MySQL
-or PostgreSQL; ships its own setup wizard, sign-in, consent and admin console. Any standard OIDC
+or PostgreSQL; ships its own Ark.WayMaker, sign-in, consent and admin console. Any standard OIDC
 library pointed at the issuer configures itself. The Ark clients just remove the boilerplate.
 
 > **🚀 Driving a coding agent?** The four main prompts are in [**AGENT-HELPER.md**](AGENT-HELPER.md):
@@ -69,7 +69,7 @@ library pointed at the issuer configures itself. The Ark clients just remove the
 
 | # | When you want to… | Prompt |
 |---|---|---|
-| **1** | **Create an ASP.NET Core MVC project that *is* the identity provider.** Adds `Ark.oAuth.Oidc`, sets it up through the setup wizard or appsettings + user-secrets, and keeps your own home page | [**Prompt 1 →**](AGENT-HELPER.md#prompt-1--new-aspnet-core-mvc-project-hosting-the-ark-idp) |
+| **1** | **Create an ASP.NET Core MVC project that *is* the identity provider.** Adds `Ark.oAuth.Oidc`, sets it up through the Ark.WayMaker or appsettings + user-secrets, and keeps your own home page | [**Prompt 1 →**](AGENT-HELPER.md#prompt-1--new-aspnet-core-mvc-project-hosting-the-ark-idp) |
 | **2** | **Upgrade an existing Ark IdP to the latest version.** Finds the installed version. Below 2.1.4 it runs a cleanup for each version range skipped (v1 → 2.1.4). On 2.1.4 it compares the host against before/after reference blocks | [**Prompt 2 →**](AGENT-HELPER.md#prompt-2--upgrade-an-existing-ark-idp-host-to-214) |
 | **3** | **Connect an app to an IdP that is already running: .NET, Python or Node.** Takes the discovery URL, generates the local config (appsettings / `.env` / user-secrets), and lists every registration step on the IdP | [**Prompt 3 →**](AGENT-HELPER.md#prompt-3--connect-an-app-to-an-existing-ark-idp-net--python--node) |
 | **4** | **Use the Ark client libraries against any other OIDC provider:** Entra ID, Auth0, Okta, Keycloak, Google, Cognito. Lists the supported flows and what changes outside Ark | [**Prompt 4 →**](AGENT-HELPER.md#prompt-4--use-the-ark-client-libraries-against-an-external-idp) |
@@ -83,7 +83,7 @@ use the per-task prompts in the [scenario router](#1-scenario-router) below.
 
 | The job | The usual way | With Ark |
 |---|---|---|
-| **Stand up an identity provider** | Choose a product, write its config, generate keys, seed a database, build or buy an admin UI | `builder.AddArkIdp()` + `app.UseArkIdp()`. A browser wizard collects the rest, and the same process becomes the IdP with **no restart** |
+| **Stand up an identity provider** | Choose a product, write its config, generate keys, seed a database, build or buy an admin UI | `builder.AddArkIdp()` + `app.UseArkIdp()`. A browser Ark.WayMaker collects the rest, and the same process becomes the IdP with **no restart** |
 | **Add sign-in to an app** | Wire endpoints, keys, PKCE, `state`, `nonce`, refresh and logout by hand, per framework | **Two settings**, `authority` + `client_id`, in .NET, Python or Node. Everything else is discovered |
 | **Register an app and give someone access** | Four admin steps in a fixed order. The forgotten fourth one reads as "wrong password" | **One call** or one form: client, redirect URIs, user and access mapping together |
 | **Rotate signing keys** | Redeploy every client with the new public key | **Nothing to redeploy.** Clients read JWKS; rotation is two-phase |
@@ -112,13 +112,14 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddArkIdp();          // no ark_oauth_server settings, no connection string
 var app = builder.Build();
 app.UseHttpsRedirection();
-app.UseArkIdp();              // routing, CORS, wizard, bootstrap, auth, endpoints, in order
+app.UseArkIdp();              // routing, CORS, Ark.WayMaker, bootstrap, auth, endpoints, in order
 app.Run();
 ```
 
-Run it and open the site. Every page leads to the **setup wizard** at `/ark-idp/setup`:
+Run it and open the site. Every page leads to the **Ark.WayMaker** at `/ark-idp/setup`, the first-run
+setup that collects what the server needs step by step:
 
-| Wizard step | What it captures |
+| Ark.WayMaker step | What it captures |
 |---|---|
 | Organization & branding | names, website / terms / privacy URLs, your logo and a default app logo, with a live sign-in preview |
 | Server address | public URL, operator tenant, base path. It shows the issuer and discovery URL it will produce |
@@ -126,24 +127,24 @@ Run it and open the site. Every page leads to the **setup wizard** at `/ark-idp/
 | Signing key | generate RSA 2048 / 3072 / 4096, or import a PEM |
 | Administrator | username, name, password (with a generator) |
 | Users & email | how new users get a first password; SMTP with **Send test** |
-| Protocol & security | device flow, PAR, dynamic registration, consent, back-channel logout, lockout, CORS, machine secret |
+| Protocol & security | device flow, PAR, sign-in answer (query string or form post), dynamic registration, consent, back-channel logout, lockout, CORS, machine secret |
 | Review & install | one page, then **Install**. The same process is the IdP, with no restart |
 
-The wizard asks for a **setup code** printed in the start-up log, so an unconfigured server is not a
+The Ark.WayMaker asks for a **setup code** printed in the start-up log, so an unconfigured server is not a
 race to the first visitor; only `dotnet run` in Development, from localhost, is spared it. On a
 hosted server (Docker, Azure App Service, Azure Container Apps, AWS Elastic Beanstalk) read the code
 from the log or from `{DataPath}/setup-code.txt`, or set `ark_oauth_server:Setup:AccessKey` and send
 whoever sets it up the link `/ark-idp/setup#key=<key>`, which needs no log at all. Point `ark_oauth_server:Setup:DataPath` at
-persistent storage before the first start, or the next restart brings the wizard back
-([where to find the code on each host](Ark.oAuth.Oidc/Ark.oAuth.Oidc/README.md#running-the-wizard-on-a-hosted-server)). The database keeps the administrator's
+persistent storage before the first start, or the next restart brings the Ark.WayMaker back
+([where to find the code on each host](Ark.oAuth.Oidc/Ark.oAuth.Oidc/README.md#running-the-arkwaymaker-on-a-hosted-server)). The database keeps the administrator's
 password and the machine secret as hashes. The data directory keeps copies: `settings.json` holds the
 passwords setup was given, the administrator's included, and the keys file beside it holds the
 administrator's password, the signing key and the machine secret. Both are owner-only and git-ignored,
 so back the directory up the way you back up the database
-([the setup wizard](Ark.oAuth.Oidc/Ark.oAuth.Oidc/README.md#the-setup-wizard), "Where the secrets go"). A host that already has `TenantId` and a
-connection string never sees the wizard: that is the pipeline route, [S8](#s8--stand-up-the-identity-provider).
+([the Ark.WayMaker](Ark.oAuth.Oidc/Ark.oAuth.Oidc/README.md#the-arkwaymaker), "Where the secrets go"). A host that already has `TenantId` and a
+connection string never sees the Ark.WayMaker: that is the pipeline route, [S8](#s8--stand-up-the-identity-provider).
 
-> **Release status.** `AddArkIdp()` / `UseArkIdp()`, the wizard and the appearance picker are released,
+> **Release status.** `AddArkIdp()` / `UseArkIdp()`, the Ark.WayMaker and the appearance picker are released,
 > since 2.1.3. To try them from a clone:
 > `dotnet run --project Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart` and open <https://localhost:7300>.
 > From 2.3.0 the host must target `net10.0`; 2.2.1 is the last release for `net9.0`. To see a whole working setup from a fresh
@@ -207,7 +208,7 @@ redeploy. Full scenarios: [S1 .NET](#s1--sign-users-in-to-an-aspnet-core-app) ·
 
 Ark is **multi-tenant at the protocol layer**: each tenant is its own issuer at `{BaseUrl}/{TenantId}`,
 with its own RSA signing key, discovery document, JWKS and branding. **Administration is
-single-operator**: the operator tenant you chose in the wizard administers every tenant, from one console
+single-operator**: the operator tenant you chose in the Ark.WayMaker administers every tenant, from one console
 and one API.
 
 ```mermaid
@@ -252,7 +253,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
   https://idp.example.com/api/oauth/v1/activation/user -d '{ "user_name": "leaver@example.com", "is_active": false }'
 ```
 
-Every IdP page (sign-in, consent, console and wizard) carries an **Appearance** picker with 11 themes
+Every IdP page (sign-in, consent, console and Ark.WayMaker) carries an **Appearance** picker with 11 themes
 including high contrast, plus text size from 80 to 160%. Sign-in pages show the host's logo and the
 client's own logo, so users can see who is asking for the password. Full governance scenario:
 [S10](#s10--govern-tenants-access-and-instances).
@@ -350,7 +351,7 @@ as facts to cite, not prose to read.
 | [`ark_oauth_client_js`](ark_oauth_client_js) | Browser / SPA client (public client; React, Next.js, Vue, Angular adapters) | npm `ark-oauth-client-js` | `README.md`, `examples/`, `types/` |
 | [`Samples/client-js/react-client`](Samples/client-js/react-client) | **React sample, browser only** (Team Library): its landing page walks through registering it on the QuickStart IdP | not published | `README.md`, incl. a prompt for adding Ark sign-in to a React app |
 | [`Ark.oAuth.Oidc/Ark.Client.Web`](Ark.oAuth.Oidc/Ark.Client.Web) | Reference client app — **the shape to copy** | not published | `README.md` |
-| [`Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart`](Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart) | Zero-config IdP host: `AddArkIdp()` + `UseArkIdp()`, wizard on first run | not published | — |
+| [`Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart`](Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart) | Zero-config IdP host: `AddArkIdp()` + `UseArkIdp()`, Ark.WayMaker on first run | not published | — |
 | [`Samples/Idp-Server/Ark.oAuth.Oidc.Host`](Samples/Idp-Server/Ark.oAuth.Oidc.Host) | IdP host configured through appsettings | not published | — |
 | [`agents/agent-002-support`](agents/agent-002-support) | **Ark Support**: the lexicon of known issues, the matching rules, checks, and the Agent Skill `ark-idp-support` | inside every package | `README.md`, `MATCHING.md`, `skills/ark-idp-support/SKILL.md` |
 | [`site/`](site) | The project site (GitHub Pages) and [`llms.txt`](site/llms.txt) | Pages | `README.md` |
@@ -735,7 +736,7 @@ the exact registration that is missing. Do not put the administrator password in
 ```text
 Turn this ASP.NET Core app into an Ark identity provider with the Ark.oAuth.Oidc NuGet package and
 nothing else: builder.AddArkIdp(); after Build, app.UseArkIdp(); app.Run(). Add no ark_oauth_server
-settings and no Ark.oAuth.Client. Run it and tell me to open it in a browser: the setup wizard at
+settings and no Ark.oAuth.Client. Run it and tell me to open it in a browser: the Ark.WayMaker at
 /ark-idp/setup collects the organization, logos, public URL, tenant, database, signing key,
 administrator, email and protocol options, then makes the same process the IdP.
 ```
@@ -754,8 +755,8 @@ app.Run();
 ```
 
 [`Ark.oAuth.Oidc.QuickStart`](Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart) is exactly this; `dotnet run`
-it and open https://localhost:7300. How the wizard stores and protects what it collects:
-[the server README](Ark.oAuth.Oidc/Ark.oAuth.Oidc/README.md#the-setup-wizard).
+it and open https://localhost:7300. How the Ark.WayMaker stores and protects what it collects:
+[the server README](Ark.oAuth.Oidc/Ark.oAuth.Oidc/README.md#the-arkwaymaker).
 
 **Prompt (new host from NuGet, configured from appsettings, e.g. for a pipeline)**
 
@@ -1250,7 +1251,7 @@ credentials grant (all removed in OAuth 2.1); `plain` PKCE; front-channel logout
 | Dynamic registration | `/oauth2/register` |
 | Client setup page | `/oauth2/integrate/{client_id}` |
 
-Outside the issuer: setup wizard `/ark-idp/setup` (only while unconfigured; 404 afterwards), admin
+Outside the issuer: Ark.WayMaker `/ark-idp/setup` (only while unconfigured; 404 afterwards), admin
 console `/{tenant_id}/admin` (`/admin` redirects to the configured tenant), provisioning UI
 `/{tenant_id}/admin/provisioning`, MCP endpoints `/{tenant_id}/admin/mcp`, data tools
 `/{tenant_id}/admin/data`, management, provisioning, activation and data API `/api/oauth/v1/…`
@@ -1332,6 +1333,7 @@ Under `ark_oauth_server:Oidc`, all optional:
 | `EnableDeviceFlow` | `true` | Serve the device grant |
 | `EnablePushedAuthorizationRequests` | `true` | Serve `/oauth2/par` |
 | `RequirePushedAuthorizationRequests` | `false` | Refuse requests that did not arrive via PAR |
+| `DefaultResponseMode` | `""` | `form_post`: answer sign-ins by form post unless the request or the client's registration says otherwise (applications behind a firewall). The Ark.WayMaker asks for it |
 | `EnableDynamicRegistration` | `false` | Serve `/oauth2/register` — it lets callers create clients |
 | `RequireRegistrationAccessToken` | `true` | Require an initial access token to register |
 | `AlwaysRequireConsent` | `false` | Show consent even for first-party clients |
@@ -1428,7 +1430,7 @@ Three operator-only pages sit beside it: **Provisioning** (`/{tenant_id}/admin/p
 onboarding plus the activation switches, each showing the equivalent `curl`), **MCP**
 (`/{tenant_id}/admin/mcp`, every MCP endpoint of the server, its documents opened in a new tab) and
 **Data** (`/{tenant_id}/admin/data`, export, analysed import and factory reset). Every IdP page, including
-sign-in, consent, console and wizard, carries an **Appearance** picker: 11 themes including two
+sign-in, consent, console and Ark.WayMaker, carries an **Appearance** picker: 11 themes including two
 high-contrast ones and a custom accent, and text size from 80 to 160%. The choice is kept per browser
 and the picker is CSP-safe. Sign-in pages show the host logo and the client's own logo
 (`client_logo`, set in the console, at provisioning or as `logo_uri`).
@@ -1505,7 +1507,7 @@ PROVIDER SIDE (code alone never works):
 - One call does all of it: POST /api/oauth/v1/provision/client.
 
 PROVIDER HOST — the whole of it (2.1.3 and later; net10.0 from 2.3.0):
-  builder.AddArkIdp(); app.UseArkIdp();  -> unconfigured, it serves the setup wizard at /ark-idp/setup
+  builder.AddArkIdp(); app.UseArkIdp();  -> unconfigured, it serves the Ark.WayMaker at /ark-idp/setup
   Configured route: AddArkOidcServer + AddArkOidcClient, UseRouting -> UseArkOidcCors ->
   UseArkAuthData -> UseArkOidcClient -> UseAuthentication -> UseAuthorization.
 

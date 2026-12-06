@@ -49,7 +49,7 @@ namespace Ark.oAuth.Oidc
         }
 
         /// <summary>
-        /// Tests a destination without saving it: the wizard's test (<c>GET /api/whoami</c> with the
+        /// Tests a destination without saving it: the Ark.WayMaker's test (<c>GET /api/whoami</c> with the
         /// key, then one event through the client). A blank key is the one in use, on the same server only.
         /// </summary>
         // CSRF: JSON-only ([Consumes]) and no CORS grant, so a cross-site page cannot send it; operator-only.

@@ -39,6 +39,13 @@
           }
         },
         {
+          "who": "operator",
+          "do": "Or, where every application on this server sits behind the same firewall, make the form post the server's default, so that no client has to be set one by one. It is used when neither the request nor the client's own Sign-in answer names a mode, it refuses nothing, and it reaches only a client with a secret or a key: an application that runs only in the browser keeps its own setting.",
+          "settings": {
+            "server": "ark_oauth_server:Oidc:DefaultResponseMode = form_post. A new server: the Ark.WayMaker asks for it in Protocol & security, as Sign-in answer (setup tools: protocol.default_response_mode)."
+          }
+        },
+        {
           "who": "developer",
           "do": "Or ask for a form post from the application itself.",
           "settings": {
