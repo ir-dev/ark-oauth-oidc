@@ -1,6 +1,9 @@
 using Ark.oAuth;
 using Ark.oAuth.Oidc;
+using Ark.oAuth.Oidc.Host.Models;
+using Ark.oAuth.Oidc.Host.Services;
 using Ark.oAuth.Oidc.Webhooks;
+using Microsoft.Extensions.FileProviders;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -18,6 +21,22 @@ builder.Services.AddArkWebhooks();
 builder.Services.AddArkOidcClient(builder.Configuration);
 
 builder.Services.AddControllersWithViews();
+
+// The public pages of this host: where the site is published and which running identity provider
+// (the QuickStart sample, deployed) it sends visitors to for anything real. All optional.
+builder.Services.Configure<ShowcaseOptions>(builder.Configuration.GetSection("Showcase"));
+builder.Services.AddHttpClient(LiveIdpProbe.HttpClientName, client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(5);
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("ark-idp-host-site");
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false, // the address in configuration is the only one ever asked
+        ConnectTimeout = TimeSpan.FromSeconds(4)
+    });
+builder.Services.AddSingleton<LiveIdpProbe>();
 
 var app = builder.Build();
 
@@ -39,6 +58,32 @@ if (!app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 
+// The reports and guides (OpenID conformance, security reviews, performance tests, the agents and
+// webhooks guides) are the repository's site/ folder, served here under /docs. Their links back
+// to "the home page" are relative, so that address is sent to this host's own landing page; a
+// browser keeps the #section across the redirect.
+var docs = ShowcaseDocs.Find(app.Environment.ContentRootPath);
+if (docs != null)
+{
+    app.Use((context, next) =>
+    {
+        var path = context.Request.Path.Value ?? "";
+        if (path.Equals("/docs", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/docs/", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/docs/index.html", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.Redirect($"{context.Request.PathBase}/");
+            return Task.CompletedTask;
+        }
+        return next(context);
+    });
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(docs),
+        RequestPath = ShowcaseDocs.RequestPath
+    });
+}
+
 // UseRouting has to run before UseAuthentication/UseAuthorization: without a selected endpoint
 // the authorization middleware cannot see the [Authorize] metadata it is meant to enforce.
 app.UseRouting();
@@ -47,6 +92,13 @@ app.UseArkAuthData();   // one-time database bootstrap, seeds tenant/client/scop
 app.UseArkOidcClient(); // no-op unless ark_oauth_client:UseLegacyFlow is set
 app.UseAuthentication();
 app.UseAuthorization();
+
+// What the live identity provider says about itself, for the landing page's status panel.
+app.MapGet("/live/status", async (LiveIdpProbe probe, HttpContext context) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Json(await probe.GetAsync(context.RequestAborted));
+});
 
 app.MapControllerRoute(
     name: "default",

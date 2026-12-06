@@ -34,3 +34,14 @@ d26f60634614701400703d0f9713b5c90ced75ec:.cc-history/2026-08-19_123406_ide_opene
 # The ark_idp_machine secret in Ark.Client.Web/appsettings.json (2026-08-17 to 2026-11-01), for a
 # localhost dev IdP. Checked against every local IdP database on 2026-11-02: accepted by none.
 316e04d3dc4196ec2c254a840e9b1fe231690c67:Ark.oAuth.Oidc/Ark.Client.Web/appsettings.json:generic-api-key:68
+
+# Verified 2026-12-06: no secret in any of them.
+# The OpenID Connect Core 1.0 example access token, the at_hash test vector (Rust client tests).
+ff334d008fb6966e63826e86b20ffa9cc33eb6c9:ark_oauth_client_rust/src/jwt.rs:generic-api-key:633
+# jti values in made-up audit-log lines of the agents guide; a jti names a token, it is not one.
+1a91b4708240e8342d482a8206d811f1632d7776:site/agents.html:generic-api-key:1356
+1a91b4708240e8342d482a8206d811f1632d7776:site/agents.html:generic-api-key:1799
+# Variables holding keypairs generated during the browser client's tests.
+d80f65f129a2a9313b8cccf28ab19b4cd35f01c7:ark_oauth_client_js/test/jwt.test.js:generic-api-key:140
+d80f65f129a2a9313b8cccf28ab19b4cd35f01c7:ark_oauth_client_js/test/jwt.test.js:generic-api-key:144
+d80f65f129a2a9313b8cccf28ab19b4cd35f01c7:ark_oauth_client_js/test/jwt.test.js:generic-api-key:147

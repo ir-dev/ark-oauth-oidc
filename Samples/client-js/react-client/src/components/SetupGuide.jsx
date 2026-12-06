@@ -42,7 +42,7 @@ export default function SetupGuide() {
             <code>Ark.oAuth.Oidc.QuickStart</code> is a complete IdP with nothing configured: two lines of C# and a setup
             wizard. From the repository root:
           </p>
-          <CodeBlock code={'dotnet dev-certs https --trust\ncd Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart\ndotnet run'} />
+          <CodeBlock code={'dotnet dev-certs https --trust\ncd Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart\ndotnet run'} />
           <p>
             It opens <a href={baseUrl} target="_blank" rel="noreferrer">{baseUrl}</a>, which serves the setup wizard
             while nothing is configured. Trust the development certificate first: this app calls the IdP with{' '}

@@ -22,13 +22,17 @@
 
 | Requirement | Value |
 |---|---|
-| Python | `>=3.9` (3.9–3.13 classified) |
-| Runtime dependency | `cryptography>=49.0.0` (`>=46.0.6` on Python 3.9.0/3.9.1) — signature verification; everything else is stdlib |
+| Python | `>=3.9.2` (3.9–3.13 classified) |
+| Runtime dependency | `cryptography>=49.0.0` — signature verification; everything else is stdlib |
 | Optional extra | `flask>=2.2` via `pip install "ark-oauth-client[flask]"` |
 | Build backend | `hatchling` |
 
 The Flask integration is the only part that needs Flask; `ArkOAuthClient` and the non-browser helpers
 have no web-framework dependency and work under Django, FastAPI, a CLI or a worker.
+
+Next release removes support for Python 3.9.0/3.9.1. Their old cryptography fallback admitted
+vulnerable wheels. Upgrade Python before installing; the cryptography security floor now applies
+to every supported interpreter.
 
 ## Feature parity with the .NET client
 

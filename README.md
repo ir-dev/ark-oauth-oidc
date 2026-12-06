@@ -145,7 +145,7 @@ connection string never sees the wizard: that is the pipeline route, [S8](#s8--s
 
 > **Release status.** `AddArkIdp()` / `UseArkIdp()`, the wizard and the appearance picker are released,
 > since 2.1.3. To try them from a clone:
-> `dotnet run --project Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart` and open <https://localhost:7300>.
+> `dotnet run --project Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart` and open <https://localhost:7300>.
 > From 2.3.0 the host must target `net10.0`; 2.2.1 is the last release for `net9.0`. To see a whole working setup from a fresh
 > clone, run `./run.sh` (macOS/Linux) or `run.bat` (Windows), as described in [GETTINGSTARTED.md](GETTINGSTARTED.md).
 
@@ -350,8 +350,8 @@ as facts to cite, not prose to read.
 | [`ark_oauth_client_js`](ark_oauth_client_js) | Browser / SPA client (public client; React, Next.js, Vue, Angular adapters) | npm `ark-oauth-client-js` | `README.md`, `examples/`, `types/` |
 | [`Samples/client-js/react-client`](Samples/client-js/react-client) | **React sample, browser only** (Team Library): its landing page walks through registering it on the QuickStart IdP | not published | `README.md`, incl. a prompt for adding Ark sign-in to a React app |
 | [`Ark.oAuth.Oidc/Ark.Client.Web`](Ark.oAuth.Oidc/Ark.Client.Web) | Reference client app — **the shape to copy** | not published | `README.md` |
-| [`Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart`](Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart) | Zero-config IdP host: `AddArkIdp()` + `UseArkIdp()`, wizard on first run | not published | — |
-| [`Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host`](Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host) | IdP host configured through appsettings | not published | — |
+| [`Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart`](Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart) | Zero-config IdP host: `AddArkIdp()` + `UseArkIdp()`, wizard on first run | not published | — |
+| [`Samples/Idp-Server/Ark.oAuth.Oidc.Host`](Samples/Idp-Server/Ark.oAuth.Oidc.Host) | IdP host configured through appsettings | not published | — |
 | [`site/`](site) | The project site (GitHub Pages) and [`llms.txt`](site/llms.txt) | Pages | `README.md` |
 
 Reading order inside a package: **`AI-PROMPT.md`** (rules, capability map, decision guide) →
@@ -752,7 +752,7 @@ app.UseArkIdp();
 app.Run();
 ```
 
-[`Ark.oAuth.Oidc.QuickStart`](Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart) is exactly this; `dotnet run`
+[`Ark.oAuth.Oidc.QuickStart`](Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart) is exactly this; `dotnet run`
 it and open https://localhost:7300. How the wizard stores and protects what it collects:
 [the server README](Ark.oAuth.Oidc/Ark.oAuth.Oidc/README.md#the-setup-wizard).
 

@@ -1,0 +1,176 @@
+@model LandingModel
+@{
+    ViewData["Title"] = "Try a real sign-in";
+    var live = Model.Live;
+    var ready = Model.HasLive && !string.IsNullOrWhiteSpace(live.DemoClientId);
+    const string scope = "openid profile email";
+}
+@section Styles {
+    <link rel="stylesheet" href="~/css/ark-landing.css" asp-append-version="true" />
+}
+
+<div class="lp">
+
+<header class="lp-nav">
+    <div class="lp-wrap lp-nav-inner">
+        <a class="lp-brand" href="~/" aria-label="ARK Identity, home">
+            <img src="~/img/ark-shield-64.png" alt="" width="32" height="32" />
+            <span><b>ARK</b> Identity</span>
+        </a>
+        <nav class="lp-links" aria-label="Site">
+            <a href="~/#openid">Conformance</a>
+            <a href="~/#standards">Standards</a>
+            <a href="~/#a2a">Agents</a>
+            <a href="~/#start">Get started</a>
+        </nav>
+        <a class="lp-btn lp-btn-sm" href="~/">Back to the site</a>
+    </div>
+</header>
+
+<section class="lp-try-hero">
+    <div class="lp-wrap">
+        <p class="lp-eyebrow">The live provider</p>
+        <h1>Try a real sign-in.</h1>
+        @if (Model.HasLive)
+        {
+            <p>
+                The authorization code flow with PKCE, run by <b>your own browser</b> against
+                <b>@live.HostName</b>, with every step shown and every token decoded. Nothing is sent
+                to this site: the page talks to the provider directly, and forgets the tokens when
+                you leave.
+            </p>
+        }
+        else
+        {
+            <p>This site is not pointed at a live identity provider, so there is nothing to sign in to here.</p>
+        }
+    </div>
+</section>
+
+<main class="lp-try" id="main">
+    <div class="lp-wrap">
+    @if (!Model.HasLive)
+    {
+        <div class="lp-panel">
+            <h2>No live provider configured</h2>
+            <p>Set <code>Showcase:LiveIdp:BaseUrl</code> and <code>TenantId</code> to a running ARK identity provider, then come back.</p>
+            <div class="lp-cta"><a class="lp-btn" href="~/">Back to the site</a></div>
+        </div>
+    }
+    else if (!ready)
+    {
+        @* What the operator of the live provider registers once, so this page has a client to be. *@
+        <div class="lp-panel">
+            <h2>One client short of a sign-in</h2>
+            <p>
+                This page signs in as a public client of <b>@live.HostName</b>, and none is configured
+                yet. Until it is, the provider itself is still there to look at:
+                <a href="@live.Discovery" target="_blank" rel="noopener">its discovery document</a> and
+                <a href="@live.Root/" target="_blank" rel="noopener">its sign-in page</a>.
+            </p>
+            <p><b>For the operator</b>, on the live provider's console (<code>@live.Console</code>):</p>
+            <dl class="lp-kv">
+                <dt>client</dt><dd>public: auth method <b>none</b>, PKCE required, grant <b>authorization_code</b></dd>
+                <dt>redirect URI</dt><dd>@Model.TryUrl</dd>
+                <dt>post-logout URI</dt><dd>@Model.TryUrl</dd>
+                <dt>scopes</dt><dd>@scope</dd>
+                <dt>CORS origin</dt><dd>@Model.SiteUrl <span>(the provider's <code>Oidc:CorsOrigins</code>)</span></dd>
+                <dt>a user</dt><dd>a demonstration account, mapped to that client and to nothing else</dd>
+                <dt>this site</dt><dd>Showcase:LiveIdp:DemoClientId = the client's id</dd>
+            </dl>
+        </div>
+    }
+    else
+    {
+        <div class="lp-try-grid" data-try
+             data-authority="@live.Issuer"
+             data-client-id="@live.DemoClientId"
+             data-redirect-uri="@Model.TryUrl"
+             data-scope="@scope"
+             data-host="@live.HostName">
+
+            <ol class="lp-flow" aria-label="The flow">
+                <li data-step="request" class="is-now"><span><b>Build the request</b><small>PKCE challenge, state and nonce, made in this page</small></span></li>
+                <li data-step="signin"><span><b>Sign in at the provider</b><small>Your password goes to @live.HostName, never here</small></span></li>
+                <li data-step="exchange"><span><b>Exchange the code</b><small>The one-time code and the PKCE verifier, for tokens</small></span></li>
+                <li data-step="verify"><span><b>Verify the ID token</b><small>Signature, issuer, audience, nonce, at_hash</small></span></li>
+                <li data-step="signout"><span><b>Sign out</b><small>At the provider, not only here</small></span></li>
+            </ol>
+
+            <div>
+                <noscript><div class="lp-panel"><h2>This page needs JavaScript</h2><p>The whole flow runs in your browser, so there is nothing to show without it.</p></div></noscript>
+
+                <div class="lp-note is-bad" data-try-error hidden role="alert"></div>
+
+                <section class="lp-panel" data-try-start hidden>
+                    <h2>1 · The authorization request</h2>
+                    <p>
+                        Pressing the button sends your browser to <b>@live.HostName</b> with the
+                        parameters below. The <code>code_verifier</code> stays in this tab; only its
+                        SHA-256 hash travels, so a stolen code is worth nothing without it.
+                    </p>
+                    <dl class="lp-kv" data-try-request></dl>
+                    @if (!string.IsNullOrWhiteSpace(live.DemoUser))
+                    {
+                        <div class="lp-demo">
+                            <span><b>Demonstration account</b></span>
+                            <span>user <code>@live.DemoUser</code></span>
+                            @if (!string.IsNullOrWhiteSpace(live.DemoPassword))
+                            {
+                                <span>password <code>@live.DemoPassword</code></span>
+                            }
+                        </div>
+                    }
+                    <div class="lp-cta">
+                        <button class="lp-btn" type="button" data-try-go disabled>Sign in at @live.HostName @Icon.Svg("arrow")</button>
+                    </div>
+                    <p class="lp-note" data-try-discovery>Reading the provider's discovery document…</p>
+                </section>
+
+                <section class="lp-panel" data-try-result hidden>
+                    <h2>You are signed in. Here is the proof.</h2>
+                    <p>Everything below came from <b>@live.HostName</b> a moment ago and was checked in this page.</p>
+                    <ul class="lp-checks" data-try-checks></ul>
+                </section>
+
+                <section class="lp-panel" data-try-idtoken hidden>
+                    <h2>The ID token</h2>
+                    <p>A signed JWT that says who signed in, for which client, and when. Its claims:</p>
+                    <dl class="lp-kv" data-try-claims></dl>
+                </section>
+
+                <section class="lp-panel" data-try-tokens hidden>
+                    <h2>The token response, and UserInfo</h2>
+                    <dl class="lp-kv" data-try-response></dl>
+                    <div class="lp-cta">
+                        <button class="lp-btn" type="button" data-try-signout>Sign out at the provider @Icon.Svg("logout")</button>
+                        <a class="lp-btn lp-btn-ghost" href="~/try">Start again</a>
+                    </div>
+                </section>
+
+                <section class="lp-panel" data-try-out hidden>
+                    <h2>Signed out, at the provider too.</h2>
+                    <p>
+                        The sign-out went to <b>@live.HostName</b>'s end-session endpoint with the ID
+                        token as a hint, and the provider sent you back to this registered address.
+                        Its session is gone, so the next sign-in asks for a password again.
+                    </p>
+                    <div class="lp-cta">
+                        <a class="lp-btn" href="~/try">Sign in again</a>
+                        <a class="lp-btn lp-btn-ghost" href="~/">Back to the site</a>
+                    </div>
+                </section>
+            </div>
+        </div>
+    }
+    </div>
+</main>
+
+</div>
+
+@section Scripts {
+    @if (ready)
+    {
+        <script src="~/js/ark-try.js" asp-append-version="true" defer></script>
+    }
+}

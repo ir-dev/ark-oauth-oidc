@@ -751,14 +751,23 @@ namespace Ark.oAuth.Oidc
                     if (DateTime.UtcNow - issued > TimeSpan.FromHours(hours))
                         throw new ApplicationException("this link has expired - ask your administrator to send a new one.");
                 }
-                _ctx.ChangeTracker.Clear();
-                uu.reset_mode = false;
-                // Spent: the link that set this password must not be the key to the next reset.
-                uu.ref_uid = Guid.NewGuid().ToString();
-                uu.hash_pw = _util.HashPasswordPBKDF2(pw);
-                uu.at = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss");
-                _ctx.users.Update(uu);
-                await _ctx.SaveChangesAsync();
+                var hash = _util.HashPasswordPBKDF2(pw);
+                var nextReference = Guid.NewGuid().ToString();
+                var changedAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss");
+                // Consume the link and set the password in one conditional write. Two requests
+                // can both read reset_mode=true before either hashes its password; a tracked
+                // Update then lets the second overwrite the first, even though the link is spent.
+                // The current reference and reset flag also protect against a reset reissued or
+                // cancelled by an administrator while this request was hashing.
+                var changed = await _ctx.users
+                    .Where(u => u.id == uu.id && u.ref_uid == uq_refid && u.reset_mode == true)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(u => u.reset_mode, false)
+                        .SetProperty(u => u.ref_uid, nextReference)
+                        .SetProperty(u => u.hash_pw, hash)
+                        .SetProperty(u => u.at, changedAt));
+                if (changed == 0)
+                    throw new ApplicationException("reset request expired, pls contact support.");
                 await EndAccessAsync(uu.email, "password_change");
             }
             else throw new ApplicationException("reset request expired, pls contact support.");

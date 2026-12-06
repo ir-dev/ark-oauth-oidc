@@ -7,12 +7,25 @@
       "type": "process",
       "args": [
         "build",
-        "${workspaceFolder}/Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart/Ark.oAuth.Oidc.QuickStart.csproj",
+        "${workspaceFolder}/Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart/Ark.oAuth.Oidc.QuickStart.csproj",
         "/property:GenerateFullPaths=true",
         "/consoleloggerparameters:NoSummary"
       ],
       "problemMatcher": "$msCompile",
       "group": { "kind": "build", "isDefault": true }
+    },
+    {
+      "label": "build: Host",
+      "command": "dotnet",
+      "type": "process",
+      "args": [
+        "build",
+        "${workspaceFolder}/Samples/Idp-Server/Ark.oAuth.Oidc.Host/Ark.oAuth.Oidc.Host.csproj",
+        "/property:GenerateFullPaths=true",
+        "/consoleloggerparameters:NoSummary"
+      ],
+      "problemMatcher": "$msCompile",
+      "group": "build"
     }
   ]
 }

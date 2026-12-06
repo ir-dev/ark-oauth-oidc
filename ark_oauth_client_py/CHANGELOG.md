@@ -2,6 +2,12 @@
 
 ## Next release
 
+**Security: requires Python 3.9.2 or later.** Removed the `cryptography>=46.0.6` fallback
+for Python 3.9.0/3.9.1: it admitted wheels with known OpenSSL vulnerabilities, including
+[GHSA-537c-gmf6-5ccf](https://github.com/pyca/cryptography/security/advisories/GHSA-537c-gmf6-5ccf).
+Every supported interpreter now requires `cryptography>=49.0.0`. Upgrade those two Python
+patch releases before upgrading this package.
+
 No change on the wire for an application that already works: `/logout`, `/ark/sign-out` and
 `ark_sign_out_everywhere` send what they sent before. (The one exception is below: a
 `post_logout_redirect_uri` given to `add_ark_oidc_client`, which used to be dropped, is now sent.)

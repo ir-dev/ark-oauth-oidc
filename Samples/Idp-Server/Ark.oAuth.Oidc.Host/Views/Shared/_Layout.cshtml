@@ -3,12 +3,14 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex, nofollow" />
+    @* Only the landing page asks to be indexed, and only when Showcase:AllowIndexing says so. *@
+    <meta name="robots" content="@(ViewData["Robots"] as string ?? "noindex, nofollow")" />
     <meta name="referrer" content="strict-origin" />
-    <title>@ViewData["Title"] — Ark IdP</title>
+    <title>@ViewData["Title"] · ARK Identity</title>
     <link rel="icon" type="image/png" href="~/img/ark-shield-64.png" />
     <link rel="apple-touch-icon" href="~/img/ark-shield-512.png" />
     <meta name="theme-color" content="#030c23" />
+    @await RenderSectionAsync("Head", required: false)
     @*
         The shell styling — top bar, panels, buttons, the landing layout — now ships inside the
         server package with the admin console it is shared with, and is served from the assembly

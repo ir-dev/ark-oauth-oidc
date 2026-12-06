@@ -180,8 +180,8 @@
                     From the solution root, set the administrator's password once — the provider ships
                     no default — then start it:
                 </p>
-                <pre>dotnet user-secrets set "ark_oauth_server:AdminUser:Password" "&lt;choose-one&gt;" --project Ark.oAuth.Oidc.Host
-dotnet run --project Ark.oAuth.Oidc.Host</pre>
+                <pre>dotnet user-secrets set "ark_oauth_server:AdminUser:Password" "&lt;choose-one&gt;" --project ../Samples/Idp-Server/Ark.oAuth.Oidc.Host
+dotnet run --project ../Samples/Idp-Server/Ark.oAuth.Oidc.Host</pre>
                 <p>
                     On first run it creates its database, generates a signing key, seeds the scope
                     catalogue and creates the administrator from <code>ark_oauth_server:AdminUser</code>

@@ -16,7 +16,7 @@ Only two settings are required: `authority` (the issuer, `{BaseUrl}/{TenantId}`,
 
 ## Run the identity provider
 
-- Zero-config (since 2.1.3): `builder.AddArkIdp();` then `app.UseArkIdp();`. Unconfigured, every page goes to the setup wizard at `/ark-idp/setup` (organization and logos, public URL and tenant, database with test, RSA key generate/import, administrator, users and SMTP, protocol options, review and install). The same process becomes the IdP with no restart. Remote access needs the setup code from the start-up log. Sample: `dotnet run --project Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart`.
+- Zero-config (since 2.1.3): `builder.AddArkIdp();` then `app.UseArkIdp();`. Unconfigured, every page goes to the setup wizard at `/ark-idp/setup` (organization and logos, public URL and tenant, database with test, RSA key generate/import, administrator, users and SMTP, protocol options, review and install). The same process becomes the IdP with no restart. Remote access needs the setup code from the start-up log. Sample: `dotnet run --project Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart`.
 - Configured (released): `AddArkOidcServer(builder.Environment)` + `AddArkOidcClient(builder.Configuration)`; pipeline `UseRouting -> UseArkOidcCors -> UseArkAuthData -> UseArkOidcClient -> UseAuthentication -> UseAuthorization`. Section `ark_oauth_server` (TenantId, BaseUrl, Provider sqlite|mysql|postgres) + `ConnectionStrings:ArkAuthConnection`. `AdminUser:Password` from user-secrets or env, never appsettings.
 
 ## Onboard an application

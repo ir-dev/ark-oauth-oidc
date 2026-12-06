@@ -20,7 +20,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SLN_DIR="$ROOT/Ark.oAuth.Oidc"
 SLN="$SLN_DIR/Ark.oAuth.Oidc.sln"
-HOST_PROJ="$SLN_DIR/Ark.oAuth.Oidc.Host"
+HOST_PROJ="$ROOT/Samples/Idp-Server/Ark.oAuth.Oidc.Host"
 CLIENT_PROJ="$SLN_DIR/Ark.Client.Web"
 LOG_DIR="$ROOT/.run-logs"
 DB_FILE="$HOST_PROJ/data/ark_idp.db"

@@ -13,7 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Ark.oAuth.Oidc\Ark.oAuth.Oidc.csproj" />
+    <ProjectReference Include="..\..\..\Ark.oAuth.Oidc\Ark.oAuth.Oidc\Ark.oAuth.Oidc.csproj" />
   </ItemGroup>
 
   <ItemGroup>

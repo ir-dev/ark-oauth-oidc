@@ -7,7 +7,7 @@ name = "ark-oauth-client"
 version = "2.4.9"
 description = "The OAuth 2.1 / OpenID Connect client for Python applications, built for Ark.oAuth.Oidc. Authorization code + PKCE with state, nonce, iss and at_hash checks, JWKS rotation, silent refresh, client credentials, the device grant, PAR, introspection, revocation, dynamic client registration and RP-initiated logout - plus a Flask integration for interactive sign-in, for protecting an API, and for account switching on a shared browser."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.9.2"
 license = { text = "MIT" }
 authors = [{ name = "Immanuel R" }]
 maintainers = [{ name = "Immanuel R" }]
@@ -57,11 +57,10 @@ classifiers = [
 #
 # The floor is a security floor. ">=41.0" admitted releases with a Bleichenbacher timing oracle
 # (CVE-2023-50782), missing EC subgroup validation (CVE-2026-26007) and bundled vulnerable OpenSSL
-# builds. 49.0.0 is the first release clear of every published advisory; it does not support
-# Python 3.9.0/3.9.1, which keep the newest floor they can install (46.0.6).
+# builds. Require the same floor on every supported interpreter; Python 3.9.0/3.9.1
+# cannot install it and must be upgraded rather than falling back to vulnerable wheels.
 dependencies = [
-    "cryptography>=49.0.0; python_full_version >= '3.9.2'",
-    "cryptography>=46.0.6; python_full_version < '3.9.2'",
+    "cryptography>=49.0.0",
 ]
 
 [project.optional-dependencies]

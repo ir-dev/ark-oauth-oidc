@@ -18,8 +18,8 @@ The provider is multi-tenant; administration is not (one operator tenant adminis
 | `ark_oauth_client_rust` | Rust client (framework-agnostic core + `axum` feature), runbook `cargo_deploy.txt` | crates.io `ark-oauth-client` (library `ark_oauth_client`) |
 | `Ark.oAuth.Oidc/Ark.Client.Web` | Reference client app — the shape to copy | not published |
 | `Samples/client-js/react-client` | React SPA sample (browser only) on `ark-oauth-client-js`, with a guided QuickStart setup page | not published |
-| `Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host` | Runnable IdP host, configured through appsettings | not published |
-| `Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart` | Zero-config IdP host: `AddArkIdp()` + `UseArkIdp()`, setup wizard on first run | not published |
+| `Samples/Idp-Server/Ark.oAuth.Oidc.Host` | Runnable IdP host, configured through appsettings. Its landing page is the project's public site (ark-oauth-host.immanuel.co): it serves `site/` under `/docs`, and points at the deployed QuickStart (ark-oauth-idp.immanuel.co) for anything live (`Showcase` settings, `Samples/Idp-Server/README.md`) | not published |
+| `Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart` | Zero-config IdP host: `AddArkIdp()` + `UseArkIdp()`, setup wizard on first run | not published |
 | `agents/agent-001-tenant-onboarding` | Ark Pilot: an agent that sets a server up by conversation, over the MCP setup tools (library, sample host, checks) | the library ships inside NuGet `Ark.oAuth.Oidc` |
 
 The three client packages are **ports of each other and carry the same version number**. A change to

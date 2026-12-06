@@ -46,8 +46,8 @@ Use it two ways:
 | Test credentials | `admin` / `admin` (seeded on the provider's first run) |
 
 ```bash
-dotnet run --project Ark.oAuth.Oidc.Host   # terminal 1 — the provider
-dotnet run --project Ark.Client.Web        # terminal 2 — this app
+dotnet run --project ../Samples/Idp-Server/Ark.oAuth.Oidc.Host   # terminal 1 — the provider
+dotnet run --project Ark.Client.Web                                # terminal 2 — this app
 ```
 
 ---
@@ -55,7 +55,7 @@ dotnet run --project Ark.Client.Web        # terminal 2 — this app
 ## Step 1 — Run the identity provider
 
 ```bash
-dotnet run --project Ark.oAuth.Oidc.Host
+dotnet run --project ../Samples/Idp-Server/Ark.oAuth.Oidc.Host
 ```
 
 On first run it creates its SQLite database, generates an RSA signing key, seeds the scope

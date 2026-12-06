@@ -8,8 +8,8 @@ There is one URL to configure — the issuer, `{BaseUrl}/{TenantId}`. Endpoints,
 capabilities are read from the provider's discovery document, so the application does not have to be
 redeployed when a key rotates or an endpoint moves.
 
-One dependency: `cryptography`, for signature verification. Everything else — the HTTP layer, the
-random values, the digests — is the standard library.
+Requires Python 3.9.2 or later and `cryptography>=49.0.0` for signature verification.
+Everything else — the HTTP layer, the random values, the digests — is the standard library.
 
 ```bash
 pip install ark-oauth-client

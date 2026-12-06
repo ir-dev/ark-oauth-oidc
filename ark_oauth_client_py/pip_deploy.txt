@@ -159,8 +159,8 @@ TOOLCHAIN ON THIS MACHINE
 
       uv 0.9.26      build 1.4.4      twine 6.2.0      keyring 25.7.0
 
-  Python 3.9 is fine to build with even though it is end-of-life: the package
-  is pure Python and pyproject.toml declares requires-python = ">=3.9", so the
+  Python 3.9.2+ is fine to build with even though it is end-of-life: the package
+  is pure Python and pyproject.toml declares requires-python = ">=3.9.2", so the
   wheel comes out as py3-none-any and installs on every later interpreter. The
   interpreter you build WITH does not restrict who can install.
 

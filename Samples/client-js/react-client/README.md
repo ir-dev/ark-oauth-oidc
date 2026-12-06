@@ -5,7 +5,7 @@ A React single-page app that signs in against an **Ark identity provider** with
 does the whole OpenID Connect flow as a **public client** (authorization code + PKCE, no secret).
 
 Start it and the landing page walks you through the rest. It describes the sample scenario, gives a
-step-by-step guide to start the [QuickStart IdP](../../../Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart),
+step-by-step guide to start the [QuickStart IdP](../../Idp-Server/Ark.oAuth.Oidc.QuickStart),
 register this app on it as a client and connect the two, and ends with a live setup check.
 
 - [Run it](#run-it)
@@ -53,7 +53,7 @@ settings in effect, each with a copy button. Here is the same in brief, for the 
 1. **Start the IdP**, from the repository root:
    ```bash
    dotnet dev-certs https --trust          # the app calls the IdP with fetch(); an untrusted cert fails silently
-   cd Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart
+   cd Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart
    dotnet run                              # https://localhost:7300 → setup wizard
    ```
 2. **Setup wizard:** Public URL `https://localhost:7300`, Tenant id `ark_idp` (issuer

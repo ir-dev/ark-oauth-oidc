@@ -14,10 +14,12 @@ data/
 # content root in Development, so these reappear on disk in the sample host; they are copies,
 # not sources, and committing them is how the host and the package drifted apart before.
 # ark-theme.* (appearance picker) is served the same way, to the sign-in pages as well.
-Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host/wwwroot/css/ark-admin.css
-Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host/wwwroot/js/ark-admin.js
-Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host/wwwroot/css/ark-theme.css
-Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host/wwwroot/js/ark-theme.js
+Samples/Idp-Server/Ark.oAuth.Oidc.Host/wwwroot/css/ark-admin.css
+Samples/Idp-Server/Ark.oAuth.Oidc.Host/wwwroot/js/ark-admin.js
+Samples/Idp-Server/Ark.oAuth.Oidc.Host/wwwroot/css/ark-theme.css
+Samples/Idp-Server/Ark.oAuth.Oidc.Host/wwwroot/js/ark-theme.js
+Samples/Idp-Server/Ark.oAuth.Oidc.Host/wwwroot/css/ark-webhooks.css
+Samples/Idp-Server/Ark.oAuth.Oidc.Host/wwwroot/js/ark-webhooks.js
 
 # User-specific files
 *.rsuser
@@ -427,8 +429,8 @@ FodyWeavers.xsd
 
 # Local configuration — this machine's real passwords and keys, layered over appsettings.json.
 # Start one from the committed appsettings.Development.sample.json beside it.
-Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host/appsettings.Development.json
-Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart/appsettings.Development.json
+Samples/Idp-Server/Ark.oAuth.Oidc.Host/appsettings.Development.json
+Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart/appsettings.Development.json
 
 # Private key / certificate material
 *.pem

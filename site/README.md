@@ -19,8 +19,14 @@ release needs no edit.
 | `conformance/YYYY-MM-DD-openid-conformance.html` | One self-contained page per published OpenID conformance run, linked from the **Reviews and reports** list (newest first) and summarised in the home page's **OpenID conformance** section (`#openid`, with the hero badge and the sponsor card), whose numbers and report link must match the newest page. Written from the run's evidence in `compare/openid-conformance/runs/` (git-ignored); the per-test table is generated from that run's `summary.json`, never typed. Never publish the run's exports, captured pages or logs: they hold its throwaway client secrets. Say "self-run, not a certification" and never use the OpenID Certified mark until the OpenID Foundation certifies a deployment. The sponsor button opens a prefilled public GitHub issue; drop the sponsor card once certified |
 | `performance/YYYY-MM-DD-data/` | The raw result files behind that report's tables, as the load generator (`scripts/loadtest`) wrote them, linked from the report's **Raw results** section |
 | `llms.txt` | The machine-readable digest for coding agents ([llmstxt.org](https://llmstxt.org) format). Update it with the README's §4 context block |
-| `assets/img/` | Web-sized copies of the brand images in `Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host/wwwroot/img`. The root `README.md` uses them too |
+| `assets/img/` | Web-sized copies of the brand images in `Samples/Idp-Server/Ark.oAuth.Oidc.Host/wwwroot/img`. The root `README.md` uses them too |
 | `assets/favicon.png`, `assets/apple-touch-icon.png` | Made from `assets/img/ark-shield-512.png` |
+
+**This folder is served twice.** GitHub Pages publishes it, and the Host sample
+(`Samples/Idp-Server/Ark.oAuth.Oidc.Host`, the project's site at <https://ark-oauth-host.immanuel.co>)
+serves the same files under `/docs`, except `index.html`: its own landing page stands in for that one.
+So keep links between these pages relative, and when a run or a report is added here, update the
+numbers and the report list at the top of the Host's `Views/Home/Index.cshtml` as well.
 
 The originals stay in `wwwroot/img`. When one changes, re-export the web copy here at the display size
 (the largest is 1600 px wide) rather than linking the original, which can be several megabytes.

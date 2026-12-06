@@ -1,16 +1,18 @@
 {
   "version": "0.2.0",
+  // The two sample IdP servers under Samples/Idp-Server. F5 starts whichever is selected in the
+  // Run and Debug dropdown; with nothing chosen yet that is the first one here, the QuickStart.
   "configurations": [
     {
-      // F5: the zero-config IdP. cwd is the project folder because the content root (and so
-      // ark-idp-data/, where the setup wizard writes) follows it. Delete ark-idp-data/ to see
-      // the wizard again.
+      // F5 (default): the zero-config IdP. cwd is the project folder because the content root
+      // (and so ark-idp-data/, where the Ark.WayMaker writes) follows it. Delete ark-idp-data/
+      // to see the Ark.WayMaker again.
       "name": "QuickStart IdP",
       "type": "coreclr",
       "request": "launch",
       "preLaunchTask": "build: QuickStart",
-      "program": "${workspaceFolder}/Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart/bin/Debug/net10.0/Ark.oAuth.Oidc.QuickStart.dll",
-      "cwd": "${workspaceFolder}/Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart",
+      "program": "${workspaceFolder}/Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart/bin/Debug/net10.0/Ark.oAuth.Oidc.QuickStart.dll",
+      "cwd": "${workspaceFolder}/Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart",
       "args": [],
       "env": {
         "ASPNETCORE_ENVIRONMENT": "Development",
@@ -21,6 +23,32 @@
       // uriFormat must hold exactly one %s, which VS Code fills from the pattern's capture group.
       // The pattern matches only the https line, so the browser opens https://localhost:7300
       // rather than whichever of the two addresses Kestrel happens to log first.
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "\\bNow listening on:\\s+(https://\\S+)",
+        "uriFormat": "%s"
+      },
+      "console": "internalConsole"
+    },
+    {
+      // The IdP configured through appsettings.json: explicit wiring, its own pages, a SQLite
+      // file in data/. cwd is the project folder for the same reason as above (data/ and wwwroot/
+      // follow the content root). It refuses to seed an administrator without a password: set
+      // ark_oauth_server:AdminUser:Password in user secrets or appsettings.Development.json
+      // first (GETTINGSTARTED.md). Pick this one in the Run and Debug dropdown, then F5.
+      "name": "Host IdP",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build: Host",
+      "program": "${workspaceFolder}/Samples/Idp-Server/Ark.oAuth.Oidc.Host/bin/Debug/net10.0/Ark.oAuth.Oidc.Host.dll",
+      "cwd": "${workspaceFolder}/Samples/Idp-Server/Ark.oAuth.Oidc.Host",
+      "args": [],
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ASPNETCORE_URLS": "https://localhost:7233;http://localhost:5233"
+      },
+      "stopAtEntry": false,
+      "justMyCode": false,
       "serverReadyAction": {
         "action": "openExternally",
         "pattern": "\\bNow listening on:\\s+(https://\\S+)",

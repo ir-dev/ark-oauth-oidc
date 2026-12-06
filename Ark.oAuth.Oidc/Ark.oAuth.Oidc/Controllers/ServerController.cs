@@ -57,8 +57,10 @@ namespace Ark.oAuth.Oidc.Controllers
             return View();
         }
         [Route("{tenant_id}/v1/password/reset/{uid}")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<dynamic> PasswordReset([FromRoute] string tenant_id, [FromRoute] string uid)
         {
+            Response.Headers["Referrer-Policy"] = "no-referrer";
             var ser = Protocol.ArkConfigSnapshot.Server(_config) ?? throw new ApplicationException("server config missing");
             ViewBag.IsError = false;
             ViewBag.config = ser.EmailConfig;
@@ -69,9 +71,11 @@ namespace Ark.oAuth.Oidc.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [Route("{tenant_id}/v1/password/reset/{uid}")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<dynamic> PasswordReset([FromRoute] string tenant_id, [FromRoute] string uid,
             [FromForm] string action_type, [FromForm] string pw1, [FromForm] string pw2)
         {
+            Response.Headers["Referrer-Policy"] = "no-referrer";
             ViewBag.IsError = false;
             ViewBag.msg = "";
             var ser = Protocol.ArkConfigSnapshot.Server(_config) ?? throw new ApplicationException("server config missing");

@@ -1,0 +1,893 @@
+﻿@model LandingModel
+@{
+    ViewData["Title"] = "Open-source OAuth 2.1 & OpenID Connect identity provider";
+    var ep = Model.Endpoints;
+    var oidc = Model.Oidc;
+    var live = Model.Live;
+    var hasLive = Model.HasLive;
+    var signedIn = User.Identity?.IsAuthenticated == true;
+    var version = Model.PackageVersion;
+    const string repo = "https://github.com/ir-dev/ark-oauth-oidc";
+    const string lib = repo + "/blob/main/Ark.oAuth.Oidc/Ark.oAuth.Oidc";
+
+    // The issuer the snippets and curl lines are written for: the live provider when the site
+    // points at one, this host otherwise.
+    var showIssuer = hasLive ? live.Issuer : ep.Issuer;
+    var showToken = hasLive ? $"{live.Issuer}/oauth2/token" : ep.Token;
+
+    // ---- OpenID conformance: the newest published run ---------------------------------------
+    // Copied from site/conformance/2026-12-05-openid-conformance.html ("Results by test plan").
+    // A new published run changes these numbers, the date and the link together, here and on
+    // site/index.html. Never a number that is not in the report.
+    const string conformanceDate = "5 Dec 2026";
+    const string conformancePage = "conformance/2026-12-05-openid-conformance.html";
+    var plans = new (string Name, int Passed, int Warning, int Review, int Skipped, int Failed)[]
+    {
+        ("Basic OP", 20, 10, 4, 1, 0),
+        ("Config OP", 0, 1, 0, 0, 0),
+        ("Form Post OP", 20, 10, 4, 1, 0),
+        ("RP-Initiated Logout OP", 3, 0, 8, 0, 0),
+        ("Back-Channel Logout OP", 2, 0, 0, 0, 0)
+    };
+    var tests = plans.Sum(p => p.Passed + p.Warning + p.Review + p.Skipped + p.Failed);
+    var failed = plans.Sum(p => p.Failed);
+    var largestPlan = plans.Max(p => p.Passed + p.Warning + p.Review + p.Skipped + p.Failed);
+
+    // ---- Reviews and reports, newest first: the list on site/index.html (#reviews) -----------
+    var reports = new (string Icon, string Kind, string Day, string Month, string Iso, string Title, string Text, string Page, (string Text, string Tone)[] Facts)[]
+    {
+        ("checkdoc", "OpenID conformance", "5", "Dec 2026", "2026-12-05",
+            "84 tests of the OpenID Foundation's suite, none failed",
+            "Every test's result, the eight failures the first run found and how they were fixed, what each review page showed, the warnings and their causes, and what official certification still needs.",
+            conformancePage,
+            new[] { ("0 failed", "ok"), ("8 fixed since the first run", "ok"), ("45 passed · 21 warnings · 16 review · 2 skipped", ""), ("self-run, not a certification", "") }),
+        ("gauge", "Performance", "21", "Nov 2026", "2026-11-21",
+            "30,000 users, and sign\u2011in under step load",
+            "30,000 accounts driven through real sign-ins, single sign-on, refreshes and UserInfo calls on PostgreSQL, MySQL and SQLite, then as two instances behind a load balancer. Exact hardware, settings and raw result files included.",
+            "performance/2026-11-21-scale-test.html",
+            new[] { ("30,000 of 30,000 signed in, 0 errors", "ok"), ("two instances: 804,332 requests, 0 errors", "ok"), ("step load 100 to 10,000 at once", ""), ("raw data included", "") }),
+        ("shield", "Security review", "20", "Nov 2026", "2026-11-20",
+            "The identity provider and all four client libraries",
+            "What was found, its impact, what was fixed and what operators need to do, published once the fixes were released. Items still open are listed with their mitigations.",
+            "security/2026-11-20-security-review.html",
+            new[] { ("23 fixed", "ok"), ("1 critical", "warn"), ("7 high", "warn"), ("9 open, with mitigations", "") })
+    };
+
+    // ---- Standards: icon, title, spec, one line, and whether this deployment has it on -------
+    // (null = always on: it is not something the server can switch off).
+    var standards = new (string Icon, string Title, string Spec, string Text, bool? On, string? Note)[]
+    {
+        ("key", "Authorization code + PKCE", "RFC 6749 · RFC 7636", "The only interactive flow OAuth 2.1 keeps. S256 is required for public clients; plain is refused.", null, null),
+        ("badge", "OpenID Connect", "OIDC Core · Discovery", "ID tokens, UserInfo, nonce, at_hash, sid and discovery, tested with the OpenID Foundation's suite.", null, null),
+        ("lock", "JWT access tokens & JWKS", "RFC 9068 · RFC 7517", "Access tokens are at+jwt, with a published key set and two-phase key rotation.", null, null),
+        ("refresh", "Refresh tokens", "offline_access", "Long sessions without long-lived access tokens. Under rotation, a reused refresh token revokes its whole family.", null, null),
+        ("server", "Client credentials", "RFC 6749 §4.4", "Service-to-service calls and scheduled jobs, with no user in the exchange.", null, null),
+        ("bot", "Agent tokens & token exchange", "RFC 8693 · RFC 8707", "A token addressed to one agent. A user is carried down a chain, never impersonated.", oidc.EnableA2A, oidc.EnableA2A ? "opt-in per client" : null),
+        ("tv", "Device authorization", "RFC 8628", "Sign in TVs, kiosks and CLIs by entering a short code on another device.", oidc.EnableDeviceFlow, null),
+        ("upload", "Pushed authorization requests", "RFC 9126", "Authorization parameters sent server to server, out of the browser's address bar.", oidc.EnablePushedAuthorizationRequests, oidc.RequirePushedAuthorizationRequests ? "required" : null),
+        ("search", "Introspection & revocation", "RFC 7662 · RFC 7009", "Ask whether a token is still good, or end it and its refresh-token family early.", null, null),
+        ("logout", "RP-initiated & back-channel logout", "OIDC Logout 1.0", "Sign-out reaches the provider, and a signed logout_token goes to every app in the session.", oidc.EnableBackChannelLogout, null),
+        ("plus", "Dynamic client registration", "RFC 7591 · RFC 7592", "Create clients from a pipeline or an app, not only by hand in the console.", oidc.EnableDynamicRegistration, oidc.EnableDynamicRegistration && oidc.RequireRegistrationAccessToken ? "token-protected" : null),
+        ("shield", "Client authentication", "RFC 7523", "client_secret_basic, client_secret_post, private_key_jwt, or none with PKCE.", null, null)
+    };
+
+    // ---- Everything else the package does ----------------------------------------------------
+    var features = new (string Icon, string Title, string Text, string? Link, string? LinkText)[]
+    {
+        ("layout", "An admin console in the package", "Tenants, apps, users, access, scopes and signing keys from the browser, at /{tenant}/admin. Nothing to build.", null, null),
+        ("layers", "Many tenants, one operator", "Every tenant is its own issuer with its own signing key, discovery document and branding. One operator tenant governs them all.", null, null),
+        ("zap", "Onboard an app in one call", "App, redirect URIs, user and access mapping in a single request. A taken name answers 409 and nothing is written.", null, null),
+        ("users", "Access per person, per app", "What someone may do is granted per user and per app, and arrives as ark_claims. Apps check billing.admin, not scopes.", null, null),
+        ("terminal", "A management API for pipelines", "CI provisions tenants, apps and users with a machine token whose secret comes from a vault. Deactivating a leaver revokes sessions and refresh tokens at once.", null, null),
+        ("bell", "Webhooks", "Sign-ins, refusals, lockouts, issued tokens and changes are POSTed as signed JSON (Standard Webhooks), with retries, a dead-letter queue and replay.", Model.Doc("webhooks.html"), "Webhooks guide"),
+        ("scroll", "An audit trail that answers afterwards", "Every sign-in, refusal, agent call and change is recorded, and can be forwarded to an audit server. A token is named by its jti, never carried.", null, null),
+        ("archive", "Encrypted backup, import with a plan", "Every table as one file with a checksum, optionally sealed with AES-256-GCM. An import shows its plan row by row before anything is written.", null, null),
+        ("refresh", "Upgrades apply themselves", "Pending schema changes run once at start-up and are recorded, on every database. A rolling upgrade has no migration step.", null, null),
+        ("swap", "Shared browsers, handled", "On a shared computer, single sign-on signs the next person in as the last. The clients ship a prompt=login account switch for it.", null, null),
+        ("gauge", "Room to grow", "A second instance needs PostgreSQL or MySQL and nothing else: the signing keys and the data-protection key ring already live in the database.", Model.Doc("performance/2026-11-21-scale-test.html"), "The 30,000-user report"),
+        ("sparkle", "Written for coding agents", "llms.txt, a scenario router and AI-PROMPT files in every package, so an assistant has rules to follow and nothing to guess.", Model.Doc("llms.txt"), "llms.txt")
+    };
+
+    var endpoints = new List<(string Name, string Url)>
+    {
+        ("Discovery", ep.Discovery), ("Authorization", ep.Authorization), ("Token", ep.Token),
+        ("UserInfo", ep.UserInfo), ("JWKS", ep.Jwks), ("Introspection", ep.Introspection),
+        ("Revocation", ep.Revocation), ("End session", ep.EndSession)
+    };
+    if (oidc.EnableDeviceFlow) endpoints.Add(("Device authorization", ep.DeviceAuthorization));
+    if (oidc.EnablePushedAuthorizationRequests) endpoints.Add(("Pushed authorization", ep.PushedAuthorizationRequest));
+    if (oidc.EnableDynamicRegistration) endpoints.Add(("Registration", ep.Registration));
+
+    var providerName = Model.Provider.ToLowerInvariant() switch
+    {
+        "postgres" => "PostgreSQL", "mysql" => "MySQL", _ => "SQLite"
+    };
+    var description = "ARK is a free, MIT-licensed OAuth 2.1 and OpenID Connect identity provider for ASP.NET Core, with agent-to-agent tokens, an MCP server, and client libraries in five languages. Tested with the OpenID Foundation's conformance suite.";
+}
+@section Head {
+    <meta name="description" content="@description" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="ARK Identity: your own OAuth 2.1 / OpenID Connect provider" />
+    <meta property="og:description" content="@description" />
+    <meta property="og:url" content="@Model.SiteUrl/" />
+    <meta property="og:image" content="@Model.SiteUrl/img/ark-rapid-lockup.png" />
+    <link rel="canonical" href="@Model.SiteUrl/" />
+}
+@section Styles {
+    <link rel="stylesheet" href="~/css/ark-landing.css" asp-append-version="true" />
+}
+
+<div class="lp">
+
+<a class="lp-skip" href="#main">Skip to content</a>
+
+<header class="lp-nav">
+    <div class="lp-wrap lp-nav-inner">
+        <a class="lp-brand" href="/" aria-label="ARK Identity, home">
+            <img src="~/img/ark-shield-64.png" alt="" width="32" height="32" />
+            <span><b>ARK</b> Identity</span>
+        </a>
+        <nav class="lp-links" aria-label="Sections">
+            <a href="#openid">Conformance</a>
+            <a href="#standards">Standards</a>
+            <a href="#a2a">Agents</a>
+            <a href="#features">Features</a>
+            <a href="#start">Get started</a>
+            <a href="@repo" target="_blank" rel="noopener">@Icon.Svg("code") GitHub</a>
+        </nav>
+        @if (hasLive)
+        {
+            <a class="lp-btn lp-btn-sm" href="#live">Live IdP</a>
+        }
+        else if (signedIn)
+        {
+            <a class="lp-btn lp-btn-sm" href="@Model.ConsoleUrl">Admin console</a>
+        }
+        else
+        {
+            <a class="lp-btn lp-btn-sm" href="/Home/SignIn">Sign in</a>
+        }
+    </div>
+</header>
+
+<section class="lp-hero">
+    <div class="lp-hero-sky" aria-hidden="true"></div>
+    <div class="lp-wrap lp-hero-grid">
+        <div class="lp-hero-copy">
+            <div class="lp-chips">
+                <span class="lp-chip">OAuth 2.1</span>
+                <span class="lp-chip">OpenID Connect</span>
+                <span class="lp-chip">A2A · MCP</span>
+                <span class="lp-chip lp-chip-accent">Free · MIT</span>
+            </div>
+            <h1>Own your sign-in.<br /><span>Proven in the open.</span></h1>
+            <p class="lp-lede">
+                ARK is a free, open-source OAuth 2.1 and OpenID Connect identity provider that runs
+                <strong>inside your own ASP.NET Core app</strong>: two lines of code, your database,
+                your domain. It is tested with the OpenID Foundation's own conformance suite, its
+                reviews are published, and there is a live instance to check all of it against.
+            </p>
+
+            @if (!string.IsNullOrEmpty(Model.AuthError))
+            {
+                <div class="lp-alert" role="alert">@Icon.Svg("alert") Sign-in failed: <code>@Model.AuthError</code></div>
+            }
+
+            <div class="lp-cta">
+                @if (hasLive)
+                {
+                    <a class="lp-btn" href="#live">Try the live provider @Icon.Svg("arrow")</a>
+                }
+                else if (signedIn)
+                {
+                    <a class="lp-btn" href="@Model.ConsoleUrl">Open admin console @Icon.Svg("arrow")</a>
+                }
+                else
+                {
+                    <a class="lp-btn" href="/Home/SignIn">Sign in to the admin console @Icon.Svg("arrow")</a>
+                }
+                <a class="lp-btn lp-btn-ghost" href="#start">@Icon.Svg("terminal") Run your own</a>
+            </div>
+
+            <a class="lp-proof" href="#openid">
+                <span class="lp-proof-tick">@Icon.Svg("check")</span>
+                <span>
+                    <b>OpenID Foundation conformance suite: @tests tests, @failed failed</b>
+                    <small>@conformanceDate · five test plans · a self-run test, not a certification</small>
+                </span>
+                @Icon.Svg("arrow")
+            </a>
+        </div>
+
+        <div class="lp-hero-side">
+            <img class="lp-lockup" src="~/img/ark-rapid-lockup.png" alt="ARK RAPID: OAuth2 (OIDC) IdP. Secure identity, trusted access." width="900" height="341" />
+
+            @if (hasLive)
+            {
+                @* Filled in by ark-landing.js from /live/status: this server asks the live provider
+                   for its discovery document and key set, so "live" is something that was checked. *@
+                <div class="lp-live" data-live="@Url.Content("~/live/status")" aria-live="polite">
+                    <div class="lp-live-head">
+                        <span class="lp-dot" data-live-dot></span>
+                        <b>@live.HostName</b>
+                        <span class="lp-live-state" data-live-text>checking…</span>
+                    </div>
+                    <dl>
+                        <dt>Issuer</dt>
+                        <dd><code>@live.Issuer</code><button class="lp-copy" type="button" data-copy="@live.Issuer" aria-label="Copy issuer">@Icon.Svg("copy")</button></dd>
+                        <dt>Discovery</dt>
+                        <dd><a href="@live.Discovery" target="_blank" rel="noopener"><code>/.well-known/openid-configuration</code></a><button class="lp-copy" type="button" data-copy="@live.Discovery" aria-label="Copy discovery URL">@Icon.Svg("copy")</button></dd>
+                        <dt>Signing keys</dt>
+                        <dd><span data-live-keys>…</span></dd>
+                        <dt>Grant types</dt>
+                        <dd><span data-live-grants>…</span></dd>
+                    </dl>
+                    <ul class="lp-live-caps" data-live-caps hidden></ul>
+                    <p class="lp-live-note" data-live-note>The QuickStart sample from the repository, running. Checked from this server.</p>
+                </div>
+            }
+            else
+            {
+                <div class="lp-live" data-self-check aria-live="polite">
+                    <div class="lp-live-head">
+                        <span class="lp-dot" data-live-dot></span>
+                        <b>This host</b>
+                        <span class="lp-live-state" data-live-text>checking…</span>
+                    </div>
+                    <dl>
+                        <dt>Issuer</dt>
+                        <dd><code>@ep.Issuer</code><button class="lp-copy" type="button" data-copy="@ep.Issuer" aria-label="Copy issuer">@Icon.Svg("copy")</button></dd>
+                        <dt>Discovery</dt>
+                        <dd><a href="@ep.Discovery" target="_blank" rel="noopener" data-self-discovery><code>/.well-known/openid-configuration</code></a><button class="lp-copy" type="button" data-copy="@ep.Discovery" aria-label="Copy discovery URL">@Icon.Svg("copy")</button></dd>
+                        <dt>JWKS</dt>
+                        <dd><a href="@ep.Jwks" target="_blank" rel="noopener"><code>/.well-known/jwks.json</code></a><button class="lp-copy" type="button" data-copy="@ep.Jwks" aria-label="Copy JWKS URL">@Icon.Svg("copy")</button></dd>
+                    </dl>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="lp-wrap">
+        <ul class="lp-stats">
+            <li><b data-count="@tests">@tests</b><span>tests of the OpenID Foundation's suite, @failed failed</span></li>
+            <li><b data-count="30000">30,000</b><span>people signed in under load, 0 errors</span></li>
+            <li><b data-count="5">5</b><span>languages with a client library, one version number</span></li>
+            <li><b data-count="3">3</b><span>databases: SQLite, MySQL, PostgreSQL</span></li>
+            <li><b>0</b><span>per-user fees. MIT licensed, self-hosted</span></li>
+        </ul>
+    </div>
+</section>
+
+<main id="main">
+
+@* ===== OpenID conformance =================================================================== *@
+<section class="lp-section" id="openid">
+    <div class="lp-wrap lp-split">
+        <div data-reveal>
+            <p class="lp-eyebrow">OpenID conformance <span class="lp-pill">@conformanceDate</span></p>
+            <h2>Tested with the OpenID Foundation's own suite. None failed.</h2>
+            <p class="lp-sub">
+                The suite the OpenID Foundation uses to certify OpenID Connect providers, run unchanged
+                against ARK built from <code>main</code>: five test plans, @tests tests. The suite drove a
+                real browser through ARK's real pages, signed in, gave consent, signed out, and checked
+                every token it received.
+            </p>
+
+            <div class="lp-plans" role="table" aria-label="Results by test plan">
+                <div class="lp-plan lp-plan-head" role="row">
+                    <span role="columnheader">Test plan</span>
+                    <span role="columnheader">Result, test by test</span>
+                    <span role="columnheader">Failed</span>
+                </div>
+                @foreach (var p in plans)
+                {
+                    var total = p.Passed + p.Warning + p.Review + p.Skipped + p.Failed;
+                    <div class="lp-plan" role="row">
+                        <span class="lp-plan-name" role="cell">@p.Name <small>@total @(total == 1 ? "test" : "tests")</small></span>
+                        <span class="lp-plan-bar" role="cell" style="--share:@((100.0 * total / largestPlan).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"
+                              aria-label="@p.Passed passed, @p.Warning passed with a warning, @p.Review for review, @p.Skipped skipped">
+                            @if (p.Passed > 0) { <i class="k-pass" style="flex-grow:@p.Passed" title="@p.Passed passed">@p.Passed</i> }
+                            @if (p.Warning > 0) { <i class="k-warn" style="flex-grow:@p.Warning" title="@p.Warning passed with a warning">@p.Warning</i> }
+                            @if (p.Review > 0) { <i class="k-review" style="flex-grow:@p.Review" title="@p.Review for a person to review">@p.Review</i> }
+                            @if (p.Skipped > 0) { <i class="k-skip" style="flex-grow:@p.Skipped" title="@p.Skipped skipped by the suite">@p.Skipped</i> }
+                        </span>
+                        <span class="lp-plan-fail" role="cell">@p.Failed</span>
+                    </div>
+                }
+                <ul class="lp-legend" aria-hidden="true">
+                    <li><i class="k-pass"></i>passed</li>
+                    <li><i class="k-warn"></i>passed with a warning</li>
+                    <li><i class="k-review"></i>for a person to review</li>
+                    <li><i class="k-skip"></i>skipped by the suite</li>
+                </ul>
+            </div>
+
+            <div class="lp-honest">
+                <p><b>What it means.</b> To be certified, every test in a profile must end as passed,
+                    warning, review or skipped. Every test here does. The suite signs each test's log,
+                    and all @tests signatures verify.</p>
+                <p><b>What it is not.</b> Not an OpenID Certification. ARK is not OpenID Certified and
+                    does not use the mark; the OpenID Foundation has not reviewed this run. The fixes
+                    behind it ship in the first release after v2.4.9.</p>
+            </div>
+            <a class="lp-btn lp-btn-line" href="@Model.Doc(conformancePage)" target="_blank" rel="noopener">Read the full report @Icon.Svg("out")</a>
+        </div>
+
+        <aside class="lp-ready" data-reveal aria-labelledby="ready-title">
+            <p class="lp-eyebrow">Certification readiness</p>
+            <h3 id="ready-title">What a reviewer needs, in one place.</h3>
+            <dl>
+                <dt>Project</dt>
+                <dd>ARK Identity Server, an OpenID Provider for ASP.NET Core.
+                    <a href="@repo" target="_blank" rel="noopener">Source on GitHub</a></dd>
+                <dt>Licence</dt>
+                <dd><a href="@repo/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a>. No paid edition, no per-user fee, nothing held back.</dd>
+                <dt>Maintainer</dt>
+                <dd>Immanuel R, the project's sole maintainer, unpaid.</dd>
+                <dt>Deployment</dt>
+                <dd>
+                    @if (hasLive)
+                    {
+                        <a href="@live.Discovery" target="_blank" rel="noopener">@live.HostName</a>
+                        <span class="lp-ready-state" data-live-ready>checking…</span>
+                        <br /><span>the repository's QuickStart sample, set up through its Ark.WayMaker.</span>
+                    }
+                    else
+                    {
+                        <a href="@ep.Discovery" target="_blank" rel="noopener">@Context.Request.Host</a>
+                    }
+                </dd>
+                <dt>Profiles</dt>
+                <dd>
+                    <ul class="lp-profiles">
+                        @foreach (var p in plans) { <li>@p.Name</li> }
+                    </ul>
+                </dd>
+                <dt>Evidence</dt>
+                <dd><a href="@Model.Doc(conformancePage)" target="_blank" rel="noopener">The @conformanceDate run</a>,
+                    <a href="@Model.Doc(conformancePage)#fixed" target="_blank" rel="noopener">what was fixed</a> and
+                    <a href="@Model.Doc(conformancePage)#sponsor" target="_blank" rel="noopener">what is left to do</a>.</dd>
+            </dl>
+            <p class="lp-ready-foot">Official certification is the next step: the same tests on the
+                OpenID Foundation's hosted service, against the deployment above.</p>
+        </aside>
+    </div>
+</section>
+
+@* ===== Reviews and reports ================================================================== *@
+<section class="lp-section lp-section-alt" id="reviews">
+    <div class="lp-wrap">
+        <p class="lp-eyebrow">Reviews and reports</p>
+        <h2>Reviewed in the open.</h2>
+        <p class="lp-sub">
+            Each conformance run is published with every test's result, each security review with
+            what was found and fixed, each performance test with its method and every number
+            measured.
+        </p>
+        <div class="lp-reports">
+            @foreach (var r in reports)
+            {
+                <a class="lp-report" href="@Model.Doc(r.Page)" target="_blank" rel="noopener" data-reveal>
+                    <div class="lp-report-top">
+                        <span class="lp-ico">@Icon.Svg(r.Icon)</span>
+                        <span class="lp-report-kind">@r.Kind</span>
+                        <time datetime="@r.Iso">@r.Day @r.Month</time>
+                    </div>
+                    <h3>@r.Title</h3>
+                    <p>@r.Text</p>
+                    <ul>
+                        @foreach (var f in r.Facts) { <li class="@(f.Tone.Length > 0 ? "is-" + f.Tone : null)">@f.Text</li> }
+                    </ul>
+                    <span class="lp-report-go">Read the report @Icon.Svg("out")</span>
+                </a>
+            }
+        </div>
+    </div>
+</section>
+
+@* ===== Standards ============================================================================ *@
+<section class="lp-section" id="standards">
+    <div class="lp-wrap">
+        <p class="lp-eyebrow">Standards, not lock-in</p>
+        <h2>Built on OAuth 2.1, with the specs you would expect.</h2>
+        <p class="lp-sub">
+            Point any standard OIDC library at the issuer and it configures itself. You do not need
+            the ARK clients to use the provider; they only remove the boilerplate. Badges show what
+            <em>this</em> deployment has switched on right now.
+        </p>
+        <div class="lp-grid">
+            @foreach (var s in standards)
+            {
+                <article class="lp-card" data-reveal>
+                    <div class="lp-card-head">
+                        <span class="lp-ico">@Icon.Svg(s.Icon)</span>
+                        @if (s.On == null)
+                        {
+                            <span class="lp-tag lp-tag-on">built in</span>
+                        }
+                        else if (s.On == true)
+                        {
+                            <span class="lp-tag lp-tag-on">on@(s.Note != null ? " · " + s.Note : "")</span>
+                        }
+                        else
+                        {
+                            <span class="lp-tag lp-tag-off">off here</span>
+                        }
+                    </div>
+                    <h3>@s.Title</h3>
+                    <p>@s.Text</p>
+                    <span class="lp-spec">@s.Spec</span>
+                </article>
+            }
+        </div>
+        <p class="lp-footnote">
+            <b>Also:</b> the issuer in every authorization response (RFC 9207), loopback redirects on
+            any port for native apps (RFC 8252), and <code>query</code>, <code>fragment</code> and
+            <code>form_post</code> response modes.
+            <b>Deliberately not supported:</b> the implicit grant, the hybrid flow and the password
+            grant (all removed in OAuth 2.1), plain PKCE, request objects, and front-channel logout.
+        </p>
+    </div>
+</section>
+
+@* ===== Agents: A2A and MCP ================================================================== *@
+<section class="lp-section lp-dark" id="a2a">
+    <div class="lp-wrap">
+        <p class="lp-eyebrow">Agents · A2A · MCP</p>
+        <h2>One ticket per call. Good at one door.</h2>
+        <p class="lp-sub">
+            When one agent calls another, the second needs to know which agent is calling, on whose
+            behalf, and that the token it was handed was meant for it. ARK answers all three with
+            ordinary OAuth 2.0, and nothing new to register: an agent is a client.
+        </p>
+
+        <div class="lp-chain" data-reveal role="img"
+             aria-label="A user signs in to a web app. The web app exchanges the user's token for one addressed to agent A, which exchanges it for one addressed to agent B. Every token still names the user, and its act claim records each agent it passed through.">
+            <div class="lp-hop">
+                <div class="lp-node">@Icon.Svg("user")<b>alice</b><small>signs in</small></div>
+            </div>
+            <div class="lp-wire" aria-hidden="true"><i></i></div>
+            <div class="lp-hop">
+                <div class="lp-node">@Icon.Svg("app")<b>web-app</b><small>her session</small></div>
+                <dl class="lp-token"><dt>aud</dt><dd>tenant</dd><dt>sub</dt><dd>alice</dd></dl>
+            </div>
+            <div class="lp-wire" aria-hidden="true"><i></i><span>token exchange</span></div>
+            <div class="lp-hop">
+                <div class="lp-node lp-node-agent">@Icon.Svg("bot")<b>agent-a</b><small>acts for alice</small></div>
+                <dl class="lp-token"><dt>aud</dt><dd>agent-a</dd><dt>sub</dt><dd>alice</dd><dt>act</dt><dd>web-app</dd></dl>
+            </div>
+            <div class="lp-wire" aria-hidden="true"><i></i><span>token exchange</span></div>
+            <div class="lp-hop">
+                <div class="lp-node lp-node-agent">@Icon.Svg("bot")<b>agent-b</b><small>knows who, for whom</small></div>
+                <dl class="lp-token"><dt>aud</dt><dd>agent-b</dd><dt>sub</dt><dd>alice</dd><dt>act</dt><dd>agent-a ◂ web-app</dd></dl>
+            </div>
+        </div>
+
+        <div class="lp-rules">
+            <article data-reveal>
+                <h3>A token is addressed to one agent</h3>
+                <p>Its <code>aud</code> is the client_id of the agent being called, and nothing else. It is refused everywhere else, so a lifted token opens no other door.</p>
+            </article>
+            <article data-reveal>
+                <h3>The agent being called decides</h3>
+                <p>Its client record lists who may call it. With nothing listed, which is how every client starts, nobody can get a token for it.</p>
+            </article>
+            <article data-reveal>
+                <h3>A user is carried, never impersonated</h3>
+                <p>The token still names the user and holds the user's own claims at the target. Its <code>act</code> claim records every agent it passed through.</p>
+            </article>
+            <article data-reveal>
+                <h3>Short, and never refreshed</h3>
+                <p>An agent token lives @oidc.A2ATokenLifetimeSeconds seconds here at most and is asked for again, not refreshed. A delegated one never outlives the token it came from; a chain stops at @oidc.A2AMaxDelegationDepth agents.</p>
+            </article>
+        </div>
+
+        <div class="lp-agent-grid">
+            <div class="lp-code lp-tabs" data-tabs data-reveal>
+                <div class="lp-code-bar" role="tablist" aria-label="Asking for an agent token">
+                    <button type="button" role="tab" aria-selected="true" data-tab="self">As itself</button>
+                    <button type="button" role="tab" aria-selected="false" data-tab="user">For a user</button>
+                    <button type="button" role="tab" aria-selected="false" data-tab="libs">In code</button>
+                </div>
+<pre data-panel="self"><code><span class="c"># agent-a asks for a token addressed to agent-b</span>
+curl -s @showToken \
+  -u agent-a:$AGENT_A_SECRET \
+  -d grant_type=client_credentials \
+  -d audience=agent-b
+
+<span class="c"># → { "access_token": "eyJ…", "token_type": "Bearer", "expires_in": @oidc.A2ATokenLifetimeSeconds }</span>
+
+<span class="c"># the access token says</span>
+{
+  "iss": "@showIssuer",
+  "aud": "agent-b",          <span class="c"># good at agent-b, refused everywhere else</span>
+  "sub": "agent-a",
+  "client_id": "agent-a",
+  "ark_claims": ["orders.read"]
+}</code></pre>
+<pre data-panel="user" hidden><code><span class="c"># web-app hands alice on to agent-a (RFC 8693)</span>
+curl -s @showToken \
+  -u web-app:$WEB_APP_SECRET \
+  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+  -d subject_token=$USER_ACCESS_TOKEN \
+  -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
+  -d audience=agent-a
+
+<span class="c"># the access token says</span>
+{
+  "aud": "agent-a",
+  "sub": "alice@@example.com",      <span class="c"># still alice</span>
+  "client_id": "web-app",
+  "act": { "sub": "web-app" },     <span class="c"># and who brought her</span>
+  "ark_claims": ["a.use"]          <span class="c"># her own claims at agent-a</span>
+}</code></pre>
+<pre data-panel="libs" hidden><code><span class="c">// .NET</span>
+ArkAgentTokens.GetTokenAsync(…)   AddArkAgentApi(…)   ArkActors
+
+<span class="c"># Python</span>
+agent_token(…)   verify_agent_token(…)   agent_actors(…)
+
+<span class="c">// Node</span>
+client.agentToken({ audience: 'agent-b', subjectToken })
+verifyAgentToken(…)   agentActors(…)
+
+<span class="c">// Never forward a token you received. Exchange it.</span></code></pre>
+            </div>
+
+            <div class="lp-mcp" data-reveal>
+                <h3>@Icon.Svg("plug") The provider is itself an MCP server</h3>
+                <p>An agent can set it up, run it, administer a tenant or look after one application, at the level its credential reaches and no further.</p>
+                <div class="lp-levels">
+                    <div><b>Setup</b><code>/ark-idp/mcp</code><span>while unconfigured: the setup code is the bearer token</span></div>
+                    <div><b>Host</b><code>/ark-idp/mcp</code><span>the operator, with the operator tenant's machine token</span></div>
+                    <div><b>Tenant</b><code>/{tenant}/mcp</code><span>that tenant's administrator</span></div>
+                    <div><b>Client</b><code>/{tenant}/mcp/{client_id}</code><span>one application, its people, the agents it lists</span></div>
+                </div>
+                <p class="lp-mcp-note">An endpoint accepts only a token whose one <code>aud</code> is its own address, never a cookie. <code>mcp.read</code> looks, <code>mcp.manage</code> changes, and authority is read from the database on every call.</p>
+                <p class="lp-mcp-note lp-mcp-pilot">@Icon.Svg("compass") <span><b>Ark Pilot</b> ships inside the package: an agent that sets a new server up by conversation, over the same MCP tools. Secrets go to the server, never to the model.</span></p>
+            </div>
+        </div>
+
+        <div class="lp-cta lp-cta-center">
+            <a class="lp-btn" href="@Model.Doc("agents.html")" target="_blank" rel="noopener">See every flow, with recorded tokens @Icon.Svg("out")</a>
+            <a class="lp-btn lp-btn-ghost" href="@lib/A2A.md" target="_blank" rel="noopener">A2A reference</a>
+            <a class="lp-btn lp-btn-ghost" href="@lib/MCP.md" target="_blank" rel="noopener">MCP reference</a>
+        </div>
+        <p class="lp-limits">
+            What it does not do, said plainly: no calls across tenants, and no token good at two
+            agents. The guide lists every limit and 24 ways in that are refused, each with the
+            server's recorded reply.
+            @(oidc.EnableA2A ? "A2A is on at this deployment and does nothing until a client lists a caller." : "A2A is switched off at this deployment.")
+        </p>
+    </div>
+</section>
+
+@* ===== Set up + features ==================================================================== *@
+<section class="lp-section" id="features">
+    <div class="lp-wrap">
+        <p class="lp-eyebrow">Everything in the package</p>
+        <h2>The parts you would otherwise build, buy or go without.</h2>
+        <p class="lp-sub">
+            One NuGet package. The sign-in pages, the console, the API, the schema and the setup
+            flow all ship inside it.
+        </p>
+
+        <div class="lp-setup" id="setup" data-reveal>
+            <div class="lp-setup-copy">
+                <span class="lp-ico">@Icon.Svg("compass")</span>
+                <h3>Two lines, then an Ark.WayMaker</h3>
+                <p>Start it with nothing configured and it serves one thing: a guided setup at
+                    <code>/ark-idp/setup</code>. Organisation and branding, public address, database,
+                    signing key, administrator, protocol options. Each step is tested before you
+                    continue and nothing is saved until <b>Install</b>. Then the same process is the
+                    identity provider, with no restart.</p>
+                <ul class="lp-ticks">
+                    <li>@Icon.Svg("check") Only someone with the setup code, or the setup link, can run it</li>
+                    <li>@Icon.Svg("check") Prefer talking? Ark Pilot sets it up by conversation</li>
+                    <li>@Icon.Svg("check") A pipeline can configure it from settings and never see it</li>
+                </ul>
+            </div>
+            <div class="lp-code">
+                <div class="lp-code-bar"><span>Program.cs</span></div>
+<pre><code>var builder = WebApplication.CreateBuilder(args);
+builder.AddArkIdp();      <span class="c">// that is the configuration</span>
+
+var app = builder.Build();
+app.UseArkIdp();          <span class="c">// Ark.WayMaker → IdP, no restart</span>
+app.Run();</code></pre>
+            </div>
+        </div>
+
+        <div class="lp-grid lp-grid-3">
+            @foreach (var f in features)
+            {
+                <article class="lp-feature" data-reveal>
+                    <span class="lp-ico">@Icon.Svg(f.Icon)</span>
+                    <div>
+                        <h3>@f.Title</h3>
+                        <p>@f.Text</p>
+                        @if (f.Link != null)
+                        {
+                            <a class="lp-more" href="@f.Link" target="_blank" rel="noopener">@f.LinkText @Icon.Svg("out")</a>
+                        }
+                    </div>
+                </article>
+            }
+        </div>
+
+        <div class="lp-defaults" data-reveal>
+            <span class="lp-ico">@Icon.Svg("shield")</span>
+            <div>
+                <h3>The safe choice is the only choice</h3>
+                <ul>
+                    <li>PKCE S256 enforced; plain refused</li>
+                    <li>Codes and refresh tokens stored hashed</li>
+                    <li>A reused refresh token revokes its family</li>
+                    <li>Exact redirect matching, no wildcards</li>
+                    <li>Secrets stored only as PBKDF2 hashes</li>
+                    <li>Lockout @(oidc.MaxFailedSignIns > 0 ? $"after {oidc.MaxFailedSignIns} failed sign-ins, for {oidc.LockoutMinutes} min" : "disabled here")</li>
+                    <li>Sessions last @(oidc.SessionLifetimeMinutes / 60.0) h here</li>
+                    <li>Consent @(oidc.AlwaysRequireConsent ? "always asked" : "asked for third-party apps")</li>
+                    <li>This host runs on @providerName</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</section>
+
+@* ===== Get started ========================================================================== *@
+<section class="lp-section lp-section-alt" id="start">
+    <div class="lp-wrap">
+        <p class="lp-eyebrow">Get started</p>
+        <h2>Two lines to a running provider. Two settings to sign an app in.</h2>
+
+        <div class="lp-steps">
+            <div class="lp-step" data-reveal>
+                <div class="lp-step-head"><span class="lp-num">1</span><h3>Host the identity provider</h3></div>
+                <p>Any ASP.NET Core app becomes the provider. The pages, the console, the schema and the setup flow ship inside the package.</p>
+                <div class="lp-code">
+                    <div class="lp-code-bar"><span>terminal</span></div>
+<pre><code>dotnet new web -n MyIdp &amp;&amp; cd MyIdp
+dotnet add package Ark.oAuth.Oidc</code></pre>
+                </div>
+                <div class="lp-code">
+                    <div class="lp-code-bar"><span>Program.cs</span></div>
+<pre><code>using Ark.oAuth.Oidc;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.AddArkIdp();
+var app = builder.Build();
+app.UseArkIdp();
+app.Run();</code></pre>
+                </div>
+                <p class="lp-step-foot">Run it, open it, follow the Ark.WayMaker. @(hasLive ? $"That is exactly what {live.HostName} is running." : "")</p>
+            </div>
+
+            <div class="lp-step" data-reveal>
+                <div class="lp-step-head"><span class="lp-num">2</span><h3>Sign an app in against it</h3></div>
+                <p>
+                    Only the <b>authority</b> and the <b>client_id</b> are required. Endpoints and keys
+                    come from discovery, so nothing is redeployed when a key rotates.
+                </p>
+                <div class="lp-code lp-tabs" data-tabs>
+                    <div class="lp-code-bar" role="tablist" aria-label="Client library">
+                        <button type="button" role="tab" aria-selected="true" data-tab="net">.NET</button>
+                        <button type="button" role="tab" aria-selected="false" data-tab="py">Python</button>
+                        <button type="button" role="tab" aria-selected="false" data-tab="node">Node</button>
+                        <button type="button" role="tab" aria-selected="false" data-tab="js">Browser</button>
+                        <button type="button" role="tab" aria-selected="false" data-tab="rust">Rust</button>
+                    </div>
+<pre data-panel="net"><code><span class="c">// dotnet add package Ark.oAuth.Client</span>
+builder.Services.AddArkOidcClient(builder.Configuration);
+app.UseRouting(); app.UseAuthentication(); app.UseAuthorization();
+
+<span class="c">// appsettings.json</span>
+"ark_oauth_client": {
+  "Authority": "@showIssuer",
+  "ClientId": "&lt;your-client-id&gt;"
+}</code></pre>
+<pre data-panel="py" hidden><code><span class="c"># pip install "ark-oauth-client[flask]"</span>
+from ark_oauth_client.flask import add_ark_oidc_client, current_ark
+
+auth = add_ark_oidc_client(app, {
+    "authority": "@showIssuer",
+    "client_id": "&lt;your-client-id&gt;",
+})
+
+@@app.get("/billing")
+@@auth.require_claims("billing.admin")
+def billing(): return current_ark.user["name"]</code></pre>
+<pre data-panel="node" hidden><code><span class="c">// npm install ark-oauth-client-node</span>
+import { arkExpress } from 'ark-oauth-client-node';
+
+const auth = arkExpress({
+  authority: '@showIssuer',
+  clientId: '&lt;your-client-id&gt;',
+  redirectUri, secret,
+});
+app.use(auth);
+app.get('/billing', auth.requireClaims('billing.admin'), handler);</code></pre>
+<pre data-panel="js" hidden><code><span class="c">// npm install ark-oauth-client-js   (React, Next, Vue, Angular adapters)</span>
+import { ArkBrowserClient } from 'ark-oauth-client-js';
+
+const ark = new ArkBrowserClient({
+  authority: '@showIssuer',
+  clientId: '&lt;your-spa-client-id&gt;',
+});
+await ark.init();          <span class="c">// finishes /signin-oidc, or restores the session</span>
+ark.signinRedirect();      <span class="c">// PKCE, as a public client</span></code></pre>
+<pre data-panel="rust" hidden><code><span class="c">// cargo add ark-oauth-client --features axum</span>
+use ark_oauth_client::axum::{ArkAxum, ArkAxumOptions};
+use ark_oauth_client::{ArkAuthConfig, ArkLiveSettings};
+
+let settings = ArkLiveSettings::new(ArkAuthConfig::new(
+    "@showIssuer",
+    "&lt;your-client-id&gt;",
+));
+let ark = ArkAxum::new(settings.clone(), ArkAxumOptions::with_secret(secret))?;
+let app = Router::new()
+    .route("/billing", get(billing).route_layer(ark.require_claims(["billing.admin"])))
+    .layer(ark.layer());</code></pre>
+                </div>
+                @if (hasLive)
+                {
+                    <p class="lp-step-foot">The authority shown is the live demonstration provider's. Use your own once it is running.</p>
+                }
+            </div>
+        </div>
+
+        <div class="lp-packages" data-reveal>
+            <p><b>One version number, six packages.</b> Every release ships them together from one workflow, with Trusted Publishing on every registry.</p>
+            <ul>
+                <li><a href="https://www.nuget.org/packages/Ark.oAuth.Oidc" target="_blank" rel="noopener"><small>NuGet</small>Ark.oAuth.Oidc</a></li>
+                <li><a href="https://www.nuget.org/packages/Ark.oAuth.Client" target="_blank" rel="noopener"><small>NuGet</small>Ark.oAuth.Client</a></li>
+                <li><a href="https://pypi.org/project/ark-oauth-client/" target="_blank" rel="noopener"><small>PyPI</small>ark-oauth-client</a></li>
+                <li><a href="https://www.npmjs.com/package/ark-oauth-client-node" target="_blank" rel="noopener"><small>npm</small>ark-oauth-client-node</a></li>
+                <li><a href="https://www.npmjs.com/package/ark-oauth-client-js" target="_blank" rel="noopener"><small>npm</small>ark-oauth-client-js</a></li>
+                <li><a href="https://crates.io/crates/ark-oauth-client" target="_blank" rel="noopener"><small>crates.io</small>ark-oauth-client</a></li>
+            </ul>
+        </div>
+
+        <div class="lp-gotchas" data-reveal>
+            <h3>@Icon.Svg("book") Four things that look like a wrong password</h3>
+            <ol>
+                <li><b>Grant the user the app.</b> Without a user-to-client mapping, sign-in fails with what reads exactly like a wrong password.</li>
+                <li><b>Register both redirect URIs</b>, the sign-in and the sign-out callback. They are matched byte for byte.</li>
+                <li><b>Scopes are a whitelist.</b> An unregistered scope is rejected, not dropped. <code>offline_access</code> is what yields a refresh token.</li>
+                <li><b>Shared browsers need an account switch.</b> The client libraries ship a <code>prompt=login</code> switch. Turn it on.</li>
+            </ol>
+        </div>
+    </div>
+</section>
+
+@* ===== The live provider ==================================================================== *@
+@if (hasLive)
+{
+<section class="lp-section lp-dark lp-live-band" id="live">
+    <div class="lp-wrap lp-split lp-split-even">
+        <div data-reveal>
+            <p class="lp-eyebrow">The live provider</p>
+            <h2>A real one is running. Go and use it.</h2>
+            <p class="lp-sub">
+                <b>@live.HostName</b> is the repository's QuickStart sample, deployed: the two lines
+                above, set up through its Ark.WayMaker. Everything this page describes can be checked
+                against it, from your browser or with curl.
+            </p>
+            <div class="lp-cta">
+                <a class="lp-btn" href="~/try">@Icon.Svg("play") Try a real sign-in</a>
+                <a class="lp-btn lp-btn-ghost" href="@live.Root/" target="_blank" rel="noopener">Open its sign-in page @Icon.Svg("out")</a>
+            </div>
+            <p class="lp-live-status"><span class="lp-dot" data-live-dot></span> <span data-live-line>Checking @live.HostName…</span></p>
+        </div>
+        <div class="lp-actions" data-reveal>
+            <a href="@live.Discovery" target="_blank" rel="noopener">
+                <span class="lp-ico">@Icon.Svg("globe")</span>
+                <span><b>Discovery document</b><small>What any OIDC library reads to configure itself</small></span>@Icon.Svg("out")
+            </a>
+            <a href="@live.Jwks" target="_blank" rel="noopener">
+                <span class="lp-ico">@Icon.Svg("key")</span>
+                <span><b>Signing keys (JWKS)</b><small>The public keys every token is checked against</small></span>@Icon.Svg("out")
+            </a>
+            <a href="@live.McpServerCard" target="_blank" rel="noopener">
+                <span class="lp-ico">@Icon.Svg("plug")</span>
+                <span><b>MCP server card</b><small>How an agent finds and authenticates to it</small></span>@Icon.Svg("out")
+            </a>
+            <a href="~/try">
+                <span class="lp-ico">@Icon.Svg("play")</span>
+                <span><b>Authorization code + PKCE, step by step</b><small>Run by your own browser, with every token decoded</small></span>@Icon.Svg("arrow")
+            </a>
+            <div class="lp-code">
+                <div class="lp-code-bar"><span>terminal</span></div>
+<pre><code>curl -s @live.Discovery \
+  | jq '{ issuer, grant_types_supported }'</code></pre>
+            </div>
+        </div>
+    </div>
+</section>
+}
+
+@* ===== This host's endpoints ================================================================ *@
+<section class="lp-section" id="endpoints">
+    <div class="lp-wrap">
+        <p class="lp-eyebrow">Reference</p>
+        <h2>This site is an ARK server too.</h2>
+        <p class="lp-sub">
+            These pages are served by the repository's Host sample: the provider configured through
+            <code>appsettings.json</code>, with its own pages beside it. Its endpoints, for curl and Postman:
+        </p>
+        <details class="lp-details">
+            <summary>
+                <span><b>@ep.Issuer</b><small>tenant <code>@Model.TenantId</code> · @endpoints.Count endpoints</small></span>
+                <span class="lp-details-more">Show endpoints</span>
+            </summary>
+            <div class="lp-table" role="table">
+                @foreach (var e in endpoints)
+                {
+                    <div class="lp-row" role="row">
+                        <span class="lp-row-name" role="cell">@e.Name</span>
+                        <code class="lp-row-url" role="cell">@e.Url</code>
+                        <button class="lp-copy" type="button" data-copy="@e.Url" aria-label="Copy @e.Name URL">@Icon.Svg("copy")</button>
+                    </div>
+                }
+            </div>
+        </details>
+        <p class="lp-console-link">
+            Operating this host?
+            <a href="@(signedIn ? Model.ConsoleUrl : "/Home/SignIn")">@(signedIn ? "Open the admin console" : "Sign in to the admin console")</a>@if (signedIn) {<text> · <a href="/Home/SignOutAll">Sign out</a></text>}
+        </p>
+    </div>
+</section>
+
+</main>
+
+<footer class="lp-footer">
+    <div class="lp-wrap lp-footer-inner">
+        <div class="lp-footer-brand">
+            <a class="lp-brand" href="/"><img src="~/img/ark-shield-64.png" alt="" width="32" height="32" /><span><b>ARK</b> Identity</span></a>
+            <p>MIT licensed. Free to use, modify and host.@(string.IsNullOrEmpty(version) ? "" : $" This site is served by Ark.oAuth.Oidc {version}.")</p>
+            <p class="lp-footer-fine">© Immanuel R. Not OpenID Certified; conformance results are self-run.</p>
+        </div>
+        <nav class="lp-footer-links" aria-label="Project links">
+            <div>
+                <h4>Project</h4>
+                <a href="@repo" target="_blank" rel="noopener">Source on GitHub</a>
+                <a href="@repo/blob/main/GETTINGSTARTED.md" target="_blank" rel="noopener">Getting started</a>
+                <a href="@repo/blob/main/LICENSE" target="_blank" rel="noopener">MIT licence</a>
+                <a href="@Model.Doc("llms.txt")" target="_blank" rel="noopener">llms.txt</a>
+            </div>
+            <div>
+                <h4>Evidence</h4>
+                <a href="@Model.Doc(conformancePage)" target="_blank" rel="noopener">OpenID conformance</a>
+                <a href="@Model.Doc("security/2026-11-20-security-review.html")" target="_blank" rel="noopener">Security review</a>
+                <a href="@Model.Doc("performance/2026-11-21-scale-test.html")" target="_blank" rel="noopener">Performance report</a>
+            </div>
+            <div>
+                <h4>Guides</h4>
+                <a href="@Model.Doc("agents.html")" target="_blank" rel="noopener">Agents, A2A and MCP</a>
+                <a href="@Model.Doc("webhooks.html")" target="_blank" rel="noopener">Webhooks</a>
+                <a href="@lib/README.md" target="_blank" rel="noopener">Server reference</a>
+            </div>
+            <div>
+                <h4>@(hasLive ? "Live provider" : "This host")</h4>
+                @if (hasLive)
+                {
+                    <a href="@live.Discovery" target="_blank" rel="noopener">Discovery</a>
+                    <a href="@live.Jwks" target="_blank" rel="noopener">JWKS</a>
+                    <a href="~/try">Try a real sign-in</a>
+                }
+                else
+                {
+                    <a href="@ep.Discovery" target="_blank" rel="noopener">Discovery</a>
+                    <a href="@ep.Jwks" target="_blank" rel="noopener">JWKS</a>
+                    <a href="@(signedIn ? Model.ConsoleUrl : "/Home/SignIn")">Admin console</a>
+                }
+            </div>
+        </nav>
+    </div>
+</footer>
+
+</div>
+
+@section Scripts {
+    <script src="~/js/ark-landing.js" asp-append-version="true" defer></script>
+}

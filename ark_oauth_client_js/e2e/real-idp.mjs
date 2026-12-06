@@ -8,7 +8,7 @@
 //
 // The provider, set up once on a SCRATCH host (never a real one):
 //
-//   cd Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host
+//   cd Samples/Idp-Server/Ark.oAuth.Oidc.Host
 //   ConnectionStrings__ArkAuthConnection="Data Source=/tmp/ark-e2e/ark_idp.db" \
 //   ark_oauth_server__BaseUrl=http://127.0.0.1:5399 \
 //   ark_oauth_server__AdminUser__Password="$ARK_E2E_PASSWORD" \

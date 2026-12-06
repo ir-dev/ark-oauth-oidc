@@ -18,11 +18,11 @@ the Python port of the .NET `Ark.oAuth.Client`, feature for feature.
 | **Package** | `ark-oauth-client` (PyPI) |
 | **Current version** | `2.4.1` (moves in lockstep with `Ark.oAuth.Client` / npm `ark-oauth-client-node`) |
 | **Import name** | `ark_oauth_client` (Flask helpers under `ark_oauth_client.flask`) |
-| **Python** | `>=3.9` |
+| **Python** | `>=3.9.2` |
 | **Install** | `pip install "ark-oauth-client[flask]"` (omit `[flask]` for the protocol client only) |
 | **Purpose** | OAuth 2.1 / OIDC **client** (relying party) for Python. One call + `authority` + `client_id`, and `@auth.require_auth()` works. |
 | **Problem solved** | A correct, self-contained OIDC client with `state`/`nonce`/`iss`/`at_hash` checks, JWKS rotation, silent refresh, and the shared-browser account-switch — without hand-rolling any of it. |
-| **Runtime dependency** | `cryptography>=49.0.0` (`>=46.0.6` on Python 3.9.0/3.9.1; signature verification). Everything else is stdlib. `flask>=2.2` is optional (the Flask integration). |
+| **Runtime dependency** | `cryptography>=49.0.0` (signature verification). Everything else is stdlib. `flask>=2.2` is optional (the Flask integration). |
 | **Config section** | `ark_oauth_client` (binds the same keys as .NET; accepts snake_case, camelCase, or PascalCase) |
 
 Two ways in:
@@ -164,7 +164,7 @@ DO NOT:
 
 ## 6. Version & compatibility
 
-- Python `>=3.9`; runtime dependency `cryptography>=49.0.0` (`>=46.0.6` on 3.9.0/3.9.1); `flask>=2.2` optional.
+- Python `>=3.9.2`; runtime dependency `cryptography>=49.0.0`; `flask>=2.2` optional.
 - Current version **2.4.1**; ships with `Ark.oAuth.Client 2.4.1` and npm `ark-oauth-client-node 2.4.1`.
 - Feature parity with the .NET client (plus device grant, PAR, introspection, revocation and
   `private_key_jwt` exposed on `ArkOAuthClient`). Full detail: [`MIGRATION.md`](MIGRATION.md).

@@ -5,6 +5,7 @@ using Ark.oAuth.Oidc.Protocol;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using System.Diagnostics;
 using System.Reflection;
 
@@ -14,10 +15,14 @@ namespace Ark.oAuth.Oidc.Host.Controllers
     public class HomeController : Controller  // nosemgrep: csharp.dotnet.security.audit.missing-or-broken-authorization.missing-or-broken-authorization
     {
         private readonly IConfiguration _config;
+        private readonly IOptionsMonitor<ShowcaseOptions> _showcase;
+        private readonly IWebHostEnvironment _environment;
 
-        public HomeController(IConfiguration config)
+        public HomeController(IConfiguration config, IOptionsMonitor<ShowcaseOptions> showcase, IWebHostEnvironment environment)
         {
             _config = config;
+            _showcase = showcase;
+            _environment = environment;
         }
 
         private ArkAuthServerConfig ServerConfig =>
@@ -26,22 +31,49 @@ namespace Ark.oAuth.Oidc.Host.Controllers
 
         public IActionResult Index()
         {
-            var ser = ServerConfig;
-            var endpoints = ArkOidcEndpoints.For(Request, ser, ser.TenantId);
-            ViewBag.TenantId = ser.TenantId;
-            ViewBag.Issuer = endpoints.Issuer;
-            ViewBag.Discovery = endpoints.Discovery;
-            ViewBag.Jwks = endpoints.Jwks;
-            ViewBag.HostName = ser.EmailConfig?.host_company_display ?? ser.EmailConfig?.host_company_name ?? "Identity Provider";
-            ViewBag.AuthError = Request.Query["auth_error"].ToString();
+            var showcase = _showcase.CurrentValue;
+            ViewData["Robots"] = showcase.AllowIndexing ? "index, follow" : null;
+            return View(Landing(showcase, Request.Query["auth_error"].ToString()));
+        }
 
-            // The landing page states what this deployment actually has switched on, read from the
-            // same options the discovery document is built from, so the two cannot disagree.
-            ViewBag.Endpoints = endpoints;
-            ViewBag.Oidc = ser.Oidc;
-            ViewBag.Provider = string.IsNullOrWhiteSpace(ser.Provider) ? "sqlite" : ser.Provider;
-            ViewBag.PackageVersion = PackageVersion;
-            return View();
+        /// <summary>
+        /// "Try a real sign-in": the authorization code flow with PKCE, run by the visitor's own
+        /// browser against the live identity provider, with every step shown. The page is the
+        /// flow's redirect URI, so its address carries a one-time code for a moment: it is never
+        /// cached, and it tells no other site where the visitor came from.
+        /// </summary>
+        [HttpGet("/try")]
+        public IActionResult Try()
+        {
+            Response.Headers.CacheControl = "no-store";
+            Response.Headers["Referrer-Policy"] = "no-referrer";
+            return View(Landing(_showcase.CurrentValue, null));
+        }
+
+        // The pages state what this deployment actually has switched on, read from the same
+        // options the discovery document is built from, so the two cannot disagree.
+        private LandingModel Landing(ShowcaseOptions showcase, string? authError)
+        {
+            var ser = ServerConfig;
+            var site = (showcase.SiteUrl ?? "").Trim().TrimEnd('/');
+            if (site.Length == 0) site = $"{Request.Scheme}://{Request.Host}{Request.PathBase}";
+
+            var docs = ShowcaseDocs.Find(_environment.ContentRootPath) != null
+                ? $"{Request.PathBase}{ShowcaseDocs.RequestPath}/"
+                : showcase.DocsUrl.TrimEnd('/') + "/";
+
+            return new LandingModel
+            {
+                TenantId = ser.TenantId,
+                Endpoints = ArkOidcEndpoints.For(Request, ser, ser.TenantId),
+                Oidc = ser.Oidc,
+                Provider = string.IsNullOrWhiteSpace(ser.Provider) ? "sqlite" : ser.Provider,
+                PackageVersion = PackageVersion,
+                Showcase = showcase,
+                SiteUrl = site,
+                DocsBase = docs,
+                AuthError = authError
+            };
         }
 
         /// <summary>The Ark.oAuth.Oidc package version serving this host, without Source Link's "+commit".</summary>

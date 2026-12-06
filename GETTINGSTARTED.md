@@ -7,7 +7,7 @@ Two applications are involved and they are deliberately kept apart:
 
 | Project | What it is | Address |
 |---|---|---|
-| [`Ark.oAuth.Oidc.Host`](Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host/) | The identity provider. Serves the protocol and the admin console. | `https://localhost:7233` |
+| [`Ark.oAuth.Oidc.Host`](Samples/Idp-Server/Ark.oAuth.Oidc.Host/) | The identity provider. Serves the protocol and the admin console. | `https://localhost:7233` |
 | [`Ark.Client.Web`](Ark.oAuth.Oidc/Ark.Client.Web/) | A sample application that signs its users in through it. No database, no protocol code. | `https://localhost:7255` |
 
 ---
@@ -37,7 +37,7 @@ opens a setup wizard that collects everything (logos, database, signing key, adm
 makes itself the IdP. `Ark.oAuth.Oidc.QuickStart` in this repository is exactly that:
 
 ```bash
-dotnet run --project Ark.oAuth.Oidc/Ark.oAuth.Oidc.QuickStart   # then open https://localhost:7300
+dotnet run --project Samples/Idp-Server/Ark.oAuth.Oidc.QuickStart   # then open https://localhost:7300
 ```
 
 The wizard's first page also links to the agent view, `/ark-agent`, where the onboarding agent collects the
@@ -162,8 +162,8 @@ Useful flags, on both scripts:
 Prefer two terminals? That works too — the scripts do nothing you cannot do by hand:
 
 ```bash
-dotnet run --project Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host   # terminal 1
-dotnet run --project Ark.oAuth.Oidc/Ark.Client.Web        # terminal 2
+dotnet run --project Samples/Idp-Server/Ark.oAuth.Oidc.Host   # terminal 1
+dotnet run --project Ark.oAuth.Oidc/Ark.Client.Web             # terminal 2
 ```
 
 ---
@@ -236,13 +236,13 @@ export ark_oauth_server__AdminUser__Password='a-real-password'
 
 # or keep it in the local settings file, which is gitignored and never published;
 # the committed sample lists the keys that belong there
-cp Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host/appsettings.Development.sample.json \
-   Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host/appsettings.Development.json
+cp Samples/Idp-Server/Ark.oAuth.Oidc.Host/appsettings.Development.sample.json \
+   Samples/Idp-Server/Ark.oAuth.Oidc.Host/appsettings.Development.json
 
 # or store it, out of source control (the host project has no UserSecretsId yet, hence init)
-dotnet user-secrets init --project Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host
+dotnet user-secrets init --project Samples/Idp-Server/Ark.oAuth.Oidc.Host
 dotnet user-secrets set "ark_oauth_server:AdminUser:Password" 'a-real-password' \
-  --project Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host
+  --project Samples/Idp-Server/Ark.oAuth.Oidc.Host
 ```
 
 The section is read **only while the database is being created**. Changing it later renames nothing
@@ -264,7 +264,7 @@ On the first request the provider builds its schema in `Ark.oAuth.Oidc.Host/data
 Starting over is a file delete:
 
 ```bash
-rm -rf Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host/data/     # everything: users, clients, keys, tokens
+rm -rf Samples/Idp-Server/Ark.oAuth.Oidc.Host/data/     # everything: users, clients, keys, tokens
 ```
 
 ---
@@ -563,7 +563,7 @@ for the Ark client package, the raw ASP.NET Core handler, `oidc-client-ts`, Auth
 * **Building your own client** — copy `Program.cs`, the `ark_oauth_client` section and
   `Controllers/AccountController.cs` from `Ark.Client.Web`. That is the whole integration.
 * **Building your own provider host** — `dotnet add package Ark.oAuth.Oidc`, then the three
-  extension methods in [`Ark.oAuth.Oidc.Host/Program.cs`](Ark.oAuth.Oidc/Ark.oAuth.Oidc.Host/Program.cs).
+  extension methods in [`Ark.oAuth.Oidc.Host/Program.cs`](Samples/Idp-Server/Ark.oAuth.Oidc.Host/Program.cs).
   Middleware order matters: `UseRouting()` before `UseAuthentication()` / `UseAuthorization()`.
 
 Before any of it reaches production, read
