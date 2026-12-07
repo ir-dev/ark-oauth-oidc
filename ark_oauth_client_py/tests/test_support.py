@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from importlib import metadata
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -468,8 +469,15 @@ def test_nothing_but_white_space_piped_in_is_a_usage_error():
 
 
 def test_the_command_is_installed_with_the_package_and_runs_as_a_module():
-    pyproject = (Path(__file__).parent.parent / "pyproject.toml").read_text(encoding="utf-8")
-    assert '[project.scripts]\nark-doctor = "ark_oauth_client.support.cli:main"' in pyproject
+    # The installed distribution carries the command: the editable install of the source tree, or
+    # the built wheel in release.yml's wheel check, which copies tests/ alone (no pyproject.toml).
+    installed = metadata.distribution("ark-oauth-client").entry_points
+    scripts = {(ep.name, ep.value) for ep in installed if ep.group == "console_scripts"}
+    assert ("ark-doctor", "ark_oauth_client.support.cli:main") in scripts
+    pyproject = Path(__file__).parent.parent / "pyproject.toml"
+    if pyproject.is_file():
+        text = pyproject.read_text(encoding="utf-8")
+        assert '[project.scripts]\nark-doctor = "ark_oauth_client.support.cli:main"' in text
 
     case = next(c for c in CASES if c["expect"])
     ran = subprocess.run(

@@ -562,16 +562,17 @@ jobs:
           ls -l "$GITHUB_WORKSPACE/out/crate"
 
       # What ships: the allow-list and nothing else (no target/, no cargo_deploy.txt), and the
-      # packaged manifest at this version.
+      # packaged manifest at this version. The two JSON files are the support lexicon, which the
+      # library embeds, and its cases, which the tests read: Cargo.toml's include names them.
       - name: Verify the package
         run: |
           crate="$GITHUB_WORKSPACE/out/crate/ark-oauth-client-$VERSION.crate"
           root="ark-oauth-client-$VERSION"
           tar -tzf "$crate" > "$RUNNER_TEMP/crate-files.txt"
-          for f in Cargo.toml Cargo.lock README.md LICENSE CHANGELOG.md src/lib.rs src/axum.rs; do
+          for f in Cargo.toml Cargo.lock README.md LICENSE CHANGELOG.md src/lib.rs src/axum.rs src/support/lexicon.json tests/support_cases.json; do
             grep -qxF "$root/$f" "$RUNNER_TEMP/crate-files.txt" || { echo "::error::the crate has no $f"; exit 1; }
           done
-          stray=$(grep -vE "^$root/(src/.+\.rs|tests/.+\.rs|Cargo\.toml|Cargo\.toml\.orig|Cargo\.lock|README\.md|CHANGELOG\.md|LICENSE|\.cargo_vcs_info\.json)$" "$RUNNER_TEMP/crate-files.txt" || true)
+          stray=$(grep -vE "^$root/(src/.+\.rs|src/support/lexicon\.json|tests/.+\.rs|tests/support_cases\.json|Cargo\.toml|Cargo\.toml\.orig|Cargo\.lock|README\.md|CHANGELOG\.md|LICENSE|\.cargo_vcs_info\.json)$" "$RUNNER_TEMP/crate-files.txt" || true)
           [ -z "$stray" ] || { echo "::error::the crate ships files outside its allow-list: $(echo $stray)"; exit 1; }
           got=$(tar -xzOf "$crate" "$root/Cargo.toml" | sed -nE 's/^version = "([^"]*)"/\1/p' | head -1)
           [ "$got" = "$VERSION" ] || { echo "::error::the packaged Cargo.toml says $got, want $VERSION"; exit 1; }

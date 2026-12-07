@@ -443,95 +443,9 @@ The npm Node client is renamed ark-oauth-client-node from this release. The API 
   A returnUrl that is not a local path is ignored. The auth-error page's "Try again" uses it.
 * Unchanged for existing servers: no LandingUrl means / ends in the console, as it did.
 
-2.1.3 — start with nothing configured: the Ark.WayMaker. Additive.
-
-* **Two lines, no appsettings.** builder.AddArkIdp() and app.UseArkIdp(). Started with no TenantId or
-  no connection string, every browser request goes to /ark-idp/setup (other requests get 503
-  setup_required), and the Ark.WayMaker collects the organization, logos, public URL, tenant, database
-  (SQLite / PostgreSQL / MySQL, with a connection test), the RS256 signing key (generated, 2048 to
-  4096 bits, or imported from PEM), the administrator, users and SMTP (with a test message),
-  protocol options, CORS origins and a machine client secret.
-* **The same process becomes the IdP.** Install writes ark-idp-data/settings.json, creates and seeds
-  the database with what was entered, and reloads configuration. The console's sign-in options and
-  the CORS policy follow the reload, so / leads straight to the sign-in page. No restart.
-* **Secrets stay out of the file.** The administrator password and machine secret are stored only as
-  hashes, the signing key only in signing_keys. settings.json is 0600, its directory ignores itself
-  in git, and it sits below user secrets, environment and command line, so any value can still be
-  overridden. Logos are stored beside it and served from /ark-idp/branding, so emails can show them.
-* **Not a race to the first visitor.** From the server's own machine the Ark.WayMaker is open; from
-  anywhere else it needs the setup code printed in the start-up log. Setup:RequireToken asks for it
-  everywhere; Setup:Enabled=false removes the Ark.WayMaker; Setup:DataPath moves the directory (containers).
-* **The keys, once, in a file.** The last screen downloads the issuer, the signing key pair (kid,
-  public and private PEM) and the machine client id and secret as JSON or Excel (.xlsx), built in
-  the browser; the server never returns the private key or the secret again.
-* **Built-in console sign-in.** AddArkIdp registers a cookie plus the framework's OIDC handler against
-  this same server, with discovery and keys read in-process rather than fetched from its own public
-  address. Hosts that bring Ark.oAuth.Client keep doing so (AddArkIdp(o => o.ConsoleSignIn = false),
-  or the existing calls).
-* **Existing hosts are unchanged.** A server configured through appsettings or the environment never
-  sees the Ark.WayMaker. UseArkAuthData now puts the Ark.WayMaker in front of the bootstrap, so hosts built on
-  the lower-level calls get it too when they start unconfigured. An existing Ark database can be
-  attached through the Ark.WayMaker instead of seeded.
-* New dependency: Microsoft.AspNetCore.Authentication.OpenIdConnect 9.0.x (IdentityModel stays on
-  8.8.0).
-
-Also in 2.1.3 — themes and text size chosen by the viewer, and a "Powered by" mark.
-
-* **Appearance picker on every page the package draws.** Sign-in, consent, device, signed-out,
-  error, password reset, the admin console and the Ark.WayMaker all carry an Appearance button:
-  System, Light, Dark, Midnight, Graphite, Forest, Rose, Paper, High contrast, High contrast dark,
-  or Custom (light/dark mode, accent and background, with borders, muted text and button labels
-  derived to stay readable). Text size from 80% to 160%, every font-size following one variable.
-* **Saved per browser, applied before first paint.** localStorage on the IdP's origin, so a choice
-  made at sign-in holds in the console, and other open tabs follow. Under the Ark.WayMaker's strict CSP
-  too: values are set through CSSOM, never inline styles. Without storage, or without the script,
-  the pages render exactly as before.
-* **Powered by Ark Identity Server.** The Ark shield under the sign-in card, in the console footer
-  and as the Ark.WayMaker's mark. New anonymous assets at /ark-admin/asset/: ark-theme.js, ark-theme.css,
-  ark-shield-64.png, ark-shield-512.png. Optional: ark_oauth_server:ShowPoweredBy=false hides it on
-  the sign-in pages and in the console footer (the version stays); the Ark.WayMaker asks.
-* The password-reset confirmation page (/oauth/PwdResetThank) is rebuilt on the shared layout; it was
-  the last page of the reset flow still on its own stylesheet.
-
-2.0.14 — the management API answers to the operator only. BREAKING.
-
-* **The package decides who may call /api/oauth/v1/….** It used to be a bare [Authorize] against the
-  host's default scheme: with the console cookie as the default, any account mapped to the console
-  client could create clients and reset secrets in every tenant; with a bearer scheme as the default,
-  any token this server issued could. The ArkOperator policy admits the operator's console session
-  (AdminUser:Username, or an admin claim on the console mapping) and bearer tokens issued to
-  {TenantId}_machine with client.register — validated with this server's own keys, no host wiring.
-  Everyone else gets 401/403 JSON, never a sign-in redirect. Upgrade: give other console users the
-  admin claim, and delete any bearer scheme a host added for this API.
-* **The machine client's secret from configuration.** ark_oauth_server:Management:MachineClientSecret
-  is applied on start-up and rotated by changing it, so a pipeline-built deployment can provision on
-  first boot. At least 16 characters. While set, the console refuses to regenerate that secret.
-* **client.register cannot be self-granted.** Provisioning and dynamic registration refuse it; only an
-  operator grants it in the console.
-* **/api/migration is off by default** (Management:AllowMigrationEndpoint) and answers 404 while off.
-* Optional Management:OperatorDeviceClients admits operator-approved device-code tokens, for a CLI.
-
-Also in 2.0.14 — export, import and factory reset, on an operator-only Data page.
-
-* **Export everything.** One JSON file with every mapped table and column — tenants, signing keys,
-  clients (with secret hashes), users (with password hashes), access mappings, scopes, claims,
-  sessions, refresh tokens, consents, audit trail — plus the app settings, secrets redacted unless
-  asked for. Read from the EF model, so a column a later release adds is exported without a change
-  here. Optionally encrypted with a passphrase (AES-256-GCM, PBKDF2-SHA256), always checksummed.
-* **Import that says what it will do before it does it.** Analyse works out all three modes —
-  replace, merge keeping existing records, merge taking the file's — against the database as it is,
-  row by row. Rows that cannot be loaded safely (case-only collisions, broken references, duplicate
-  names, unsafe redirect URIs, conflicting key material, expired grants…) are excluded by a named
-  rule along with everything that depends on them; the rest loads. Apply runs the chosen plan in one
-  transaction and refuses if the plan changed since it was shown.
-* **Factory reset.** Empties every table and runs the same seed a new database gets — after first
-  checking the seed can run, so a reset can never leave a server nobody can sign in to.
-* **Additive.** No schema change, no migration, no change to an existing route. Switches under
-  ark_oauth_server:Admin:DataTools (Enabled, AllowReset, AllowImport, AllowReplace,
-  MaxImportMegabytes), all on by default. Specified in API-GUIDE.md.
-
-2.0.3 and earlier — summarised in MIGRATION.md, which ships in this package. The full text is in the
-release notes of 2.4.1 on nuget.org: nuget.org takes 35,000 characters at most.
+2.1.3 and earlier — summarised in MIGRATION.md, which ships in this package. nuget.org takes 35,000
+characters at most, so the full text is in earlier release notes there: 2.1.3 and 2.0.14 in those of
+2.4.9, 2.0.3 and earlier in those of 2.4.1.
 		</PackageReleaseNotes>
 	</PropertyGroup>
 
